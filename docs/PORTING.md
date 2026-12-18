@@ -78,7 +78,23 @@ Because different engines resample, convert `u8 <-> s16`, or decode compressed a
 - `RETROCC_RENDER=auto` bundles **DX11 + DX9 + DX8 + OpenGL 3.2+ + Vulkan** into one proxy DLL and claims the active API atomically on the first rendered frame.
 - Standalone builds: `-DRETROCC_RENDER=dx11|dx9|dx8|gl|vulkan`.
 - Proxy templates under `src/backends/proxy/`: `version_dll/`, `dinput8_dll/`, `winmm_dll/`.
-- **Profile setup:** declare `retrocc_add_game_dll(...)` in `games/<game>/CMakeLists.txt`, start via `ProfileHost::run_dll_main(...)` + `backends::render::install_host(h)` in `game_profile.cpp`, and optionally ship `retrocc/profile.ini` + `retrocc/PACK_VERSION`.
+- **Profile setup:** declare `retrocc_add_game_dll(...)` in `games/<game>/CMakeLists.txt` and ship `assets/retrocc/profile.ini` (Zero-C++ via `generic_profile.cpp`, or add `game_profile.cpp` to `SOURCES` for custom memory hooks).
+
+### Runtime Directory Layout (`<game_dir>/retrocc/`)
+
+```text
+<game_dir>/retrocc/
+├── PACK_VERSION           # Optional subtitle pack version (shown in F8, retrocc.log, release zip)
+├── profile.ini            # Optional game profile (layered before config.ini)
+├── config.ini             # User configuration (auto-created on first launch)
+└── lang/<lang>/           # e.g. en, ru, de (switchable in-game via F8)
+    ├── subtitles.tsv      # Voice lines & [CC] matched by CRC32 / sfx_id / resource_name (+ opt. fingerprint)
+    ├── fingerprints.tsv   # Optional 64-bit audio fingerprints (fallback for CRC32)
+    ├── speakers.tsv       # Speaker display names & hex colors (speaker_id, display_label, #RRGGBB)
+    ├── ui.tsv             # Localized HUD messages (optional)
+    ├── docs.tsv           # Document/note overlay cards (optional)
+    └── movies/*.srt       # Cutscene subtitles
+```
 
 ---
 
@@ -286,6 +302,22 @@ struct Callbacks {
 \---
 
 ## 5\. Структура нового игрового модуля (`games/<game>/`) и сборка
+
+### Дерево рантайм-файлов (`<game_dir>/retrocc/`)
+
+```text
+<game_dir>/retrocc/
+├── PACK_VERSION           # Опциональная версия пака субтитров (отображается в F8, логе и архиве)
+├── profile.ini            # Опциональный профиль игры (загружается до config.ini)
+├── config.ini             # Пользовательские настройки (создаётся автоматически при первом запуске)
+└── lang/<lang>/           # Например: en, ru, de (переключается в меню F8)
+    ├── subtitles.tsv      # Реплики и [CC] по CRC32 / sfx_id / resource_name (+ опц. fingerprint)
+    ├── fingerprints.tsv   # Опциональные 64-битные аудио-отпечатки (фоллбэк к CRC32)
+    ├── speakers.tsv       # Имена и цвета говорящих (speaker_id, display_label, #RRGGBB)
+    ├── ui.tsv             # Локализация HUD-уведомлений (опционально)
+    ├── docs.tsv           # Карточки документов/записок (опционально)
+    └── movies/*.srt       # Субтитры видеороликов
+```
 
 ### Минимальный состав директории `games/<game>/`
 
