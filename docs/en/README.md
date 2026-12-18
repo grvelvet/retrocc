@@ -1,4 +1,4 @@
-# RetroCC (v1.2.0)
+# RetroCC (v1.3.0)
 
 *Language / Язык: [Русский](README.md) | **English***
 
@@ -14,13 +14,14 @@ RetroCC/
 │       ├── input/             # DirectInput8 + Win32 input capture for the F8 menu
 │       ├── proxy/             # Auto-loading proxy DLL templates (version_dll/, dinput8_dll/, winmm_dll/)
 │       ├── render/            # Render backends: auto/ (DX11+DX9+DX8+GL+Vulkan), dx11/, dx9/, dx8/, gl/, vulkan/
-│       └── hooks/             # Audio & media sensors: openal/, dsound/, miles/, xaudio2/, media/
+│       └── hooks/             # Audio & media sensors: openal/, dsound/, miles/, xaudio2/, waveout/, media/
 ├── games/
 │   ├── _template/             # Minimal skeleton for new game profiles
 │   └── <game_profile>/        # Game-specific profile
 ├── tests/                     # Core unit tests (CTest)
 └── tools/
     ├── dict_tool.py           # All-in-one modder CLI/TUI: init, build (archives + ASR), check --fix, probe
+    ├── align_srt.py           # .srt timing normalization and VAD snapping
     ├── validate_tsv.py        # subtitles.tsv validator (8–9 columns)
     ├── fingerprint_audio.py   # 64-bit audio fingerprint generator (WAV/OGG/MP3/CRF)
     ├── check_isolation.py     # Layer isolation verifier for src/core/ and games/
@@ -48,7 +49,7 @@ All runtime files live next to the game executable in `<game_dir>/retrocc/`:
 ```
 
 ### In-Game Hotkeys
-- **`F8`** — 3-tab settings overlay (`Subtitles` / `Appearance` with `Game` / `Default` / `Custom` themes, `Retro Pixelation`, color pickers, and `Border Width` / `Debug / CRC32`, `UI: EN/RU` toggle, keyboard input & navigation, live preview banner, game input capture, save `config.ini`) + live **`CRC32 Log`** table (120 entries, `HIT`/`MISS` filter, search)
+- **`F8`** — 3-tab settings overlay (`Subtitles` / `Appearance` with `Game` / `Default` / `Custom` themes, `Retro Pixelation`, color pickers, and `Border Width` / `Debug`, `UI: EN/RU` toggle, keyboard input & navigation, live preview banner, game input capture, save `config.ini`) + live **`Audio Log`** table (120 entries, `HIT`/`MISS` filter, match source `CRC`/`ID`/`RES`/`FP`, search)
 - **`F10`** — Hot-reload `config.ini` and all dictionaries without restarting the game
 
 ### `subtitles.tsv` Format
@@ -68,8 +69,8 @@ All runtime files live next to the game executable in `<game_dir>/retrocc/`:
 
 ### Discovering Sound Hashes Without Recompiling
 
-1. Press **`F8`** → enable **`Log Unmatched CRC32`** (or set `log_unmatched_crc = 1` in `config.ini`).
-2. Inspect captured hashes live in the **`CRC32 Log`** tab of **`F8`** or in `<game_dir>/retrocc.log`.
+1. Press **`F8`** → enable **`Log Unmatched Audio`** (or set `log_unmatched_crc = 1` in `config.ini`).
+2. Inspect captured hashes/fingerprints live in the **`Audio Log`** tab of **`F8`** or in `<game_dir>/retrocc.log`.
 3. Add entries to `subtitles.tsv` and press **`F10`** to reload immediately.
 
 ### Dictionary Validation

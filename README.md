@@ -1,4 +1,4 @@
-# RetroCC (v1.2.0)
+# RetroCC (v1.3.0)
 
 *Language / Язык: **Русский** | [English](docs/en/README.md)*
 
@@ -14,14 +14,15 @@ RetroCC/
 │       ├── input/             # Изоляция мыши/клавиатуры DirectInput8 + Win32 для меню F8
 │       ├── proxy/             # Прокси-DLL для автозагрузки (version_dll/, dinput8_dll/, winmm_dll/)
 │       ├── render/            # Рендер-бэкенды: auto/ (DX11+DX9+DX8+GL+Vulkan), dx11/, dx9/, dx8/, gl/, vulkan/
-│       └── hooks/             # Аудио- и медиа-сенсоры: openal/, dsound/, miles/, xaudio2/, media/
+│       └── hooks/             # Аудио- и медиа-сенсоры: openal/, dsound/, miles/, xaudio2/, waveout/, media/
 ├── games/
 │   ├── _template/             # Минимальный шаблон для создания профиля игры
 │   └── <game_profile>/        # Профиль конкретной игры
 ├── tests/                     # Юнит-тесты ядра (CTest)
 └── tools/
-    ├── dict_tool.py           # CLI/TUI-комбайн для моддеров: init, build (архивы + ASR), check --fix, probe
-    ├── validate_tsv.py        # Валидатор словарей subtitles.tsv (8–9 колонок)
+│   ├── dict_tool.py           # CLI/TUI-комбайн для моддеров: init, build (архивы + ASR), check --fix, probe
+│   ├── align_srt.py           # Выравнивание и VAD-привязка таймингов .srt
+│   ├── validate_tsv.py        # Валидатор словарей subtitles.tsv (8–9 колонок)
     ├── fingerprint_audio.py   # Генератор 64-битных аудио-отпечатков (WAV/OGG/MP3/CRF)
     ├── check_isolation.py     # Проверка изоляции src/core/ и профилей games/
     └── package_release.py     # Упаковщик релизного .zip архива
@@ -48,7 +49,7 @@ RetroCC/
 ```
 
 ### Горячие клавиши в игре
-- **`F8`** — 3-вкладочное меню настроек (`Субтитры` / `Внешний вид` с темами `Game` / `Default` / `Custom`, `Retro Pixelation`, пипетками цветов и `Border Width` / `Отладка / CRC32`, переключение `UI: EN/RU`, ввод значений с клавиатуры, тестовая плашка предпросмотра, перехват ввода от игры, сохранение `config.ini`) и живая таблица **`CRC32 Log`** (120 записей, фильтр `HIT`/`MISS`, поиск)
+- **`F8`** — 3-вкладочное меню настроек (`Субтитры` / `Внешний вид` с темами `Game` / `Default` / `Custom`, `Retro Pixelation`, пипетками цветов и `Border Width` / `Отладка`, переключение `UI: EN/RU`, ввод значений с клавиатуры, тестовая плашка предпросмотра, перехват ввода от игры, сохранение `config.ini`) и живая таблица **`Audio Log`** (120 записей, фильтр `HIT`/`MISS`, источник совпадения `CRC`/`ID`/`RES`/`FP`, поиск)
 - **`F10`** — горячая перезагрузка `config.ini` и всех словарей без перезапуска игры
 
 ### Формат `subtitles.tsv`
@@ -68,8 +69,8 @@ RetroCC/
 
 ### Поиск звуков без перекомпиляции
 
-1. Нажмите **`F8`** → включите **`Log Unmatched CRC32`** (или `log_unmatched_crc = 1` в `config.ini`).
-2. Смотрите пойманные хеши прямо во вкладке **`CRC32 Log`** в меню **`F8`** или в `<game_dir>/retrocc.log`.
+1. Нажмите **`F8`** → включите **`Log Unmatched Audio`** (или `log_unmatched_crc = 1` в `config.ini`).
+2. Смотрите пойманные хеши/отпечатки прямо во вкладке **`Audio Log`** в меню **`F8`** или в `<game_dir>/retrocc.log`.
 3. Добавьте строку в `subtitles.tsv` и нажмите **`F10`** для мгновенной проверки в игре.
 
 ### Валидация словаря
