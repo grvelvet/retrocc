@@ -3,7 +3,6 @@
 *Language / Язык: **[English](#english)** | **[Русский](#русский)***
 
 <a id="english"></a>
-*Language / Язык: [Русский](PORTING.md) | **English***
 
 RetroCC is designed as a modular overlay: `src/core/` is game-agnostic and communicates via events (`AudioEvent`, `MediaEvent`, `DocumentEvent`, `UiTextEvent`). Porting to a new game involves three layers: proxy loading, sensors (audio/text/video), and the render backend.
 

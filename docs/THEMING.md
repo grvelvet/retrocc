@@ -3,7 +3,6 @@
 *Language / Язык: **[English](#english)** | **[Русский](#русский)***
 
 <a id="english"></a>
-*Language / Язык: [Русский](THEMING.md) | **English***
 
 **RetroCC** supports theme customization at two levels:
 1. **No recompilation (`profile.ini` + `config.ini` + `speakers.tsv` + fonts)** — for subtitle modders and players (`profile.ini` defines the game's base profile/theme and enables the `Game` theme, while `config.ini` stores user overrides; legacy `preset.ini` is supported as a fallback).
@@ -155,7 +154,6 @@ Returning `false` from any hook falls back to the built-in renderer in [banner_r
 ---
 
 <a id="русский"></a>
-*Language / Язык: **Русский** | [English](THEMING.md)*
 
 В **RetroCC** оформление субтитров настраивается на двух уровнях:
 1. **Без перекомпиляции (`profile.ini` + `config.ini` + `speakers.tsv` + шрифты)** — для моддеров субтитров и игроков (`profile.ini` задаёт базовый стиль игры и включает тему `Game`, а `config.ini` хранит пользовательские правки; legacy `preset.ini` поддерживается как fallback).
