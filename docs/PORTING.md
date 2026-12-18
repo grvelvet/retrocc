@@ -1,5 +1,7 @@
 # RetroCC Porting Guide / Руководство по портированию
 
+*Language / Язык: **[English](#english)** | **[Русский](#русский)***
+
 <a id="english"></a>
 *Language / Язык: [Русский](PORTING.md) | **English***
 
@@ -14,7 +16,7 @@ RetroCC is designed as a modular overlay: `src/core/` is game-agnostic and commu
 ## 1. Finding Audio & Matching Subtitles (CRC32, `sfx_id`, `resource_name`)
 
 ### Runtime Discovery (No Archive Extraction Needed)
-1. Enable **`Log Unmatched CRC32`** in the **`F8`** menu (or `log_unmatched_crc = 1` in `config.ini`).
+1. Enable **`Log Unmatched Audio`** in the **`F8`** menu (or `log_unmatched_crc = 1` in `config.ini`).
 2. Trigger sounds in-game and read the **`CRC32 Log`** tab in **`F8`** or `retrocc.log`:
    ```
    audio: unmatched crc=0x1234abcd rel=false dist=0
@@ -39,7 +41,7 @@ Because different engines resample, convert `u8 <-> s16`, or decode compressed a
 
 ### Display Duration & Animation (`dictionary.cpp`, `subtitle_manager.cpp`)
 - Subtitle TTL is computed from `duration_sec` and text length:
-  $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
+  $$\text{TTL} = \text{clamp}(\max(\text{duration_sec} \times 1000 + \text{tail_ms},\; \text{utf8_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
   (`tail_ms = 1200` by default in `[Subtitles]`). A new line from the same non-`CC` speaker fades out the previous one.
 - Fade-in: `130` ms; fade-out: `320` ms. HUD pickup toasts: `2600` ms, up to `3` lines, `350` ms frame deduplication.
 
@@ -104,7 +106,7 @@ Check `<game_dir>/retrocc.log`:
 1. **No log created:** The `.exe` does not import the chosen proxy DLL or `kTargetExe` in `ProfileHost::is_target_process()` did not match.
 2. **Dictionary error:** Check UTF-8 encoding, 8 columns, and the header row in `subtitles.tsv`.
 3. **Sensor init failed:** Game uses another audio API (`DirectSoundSensor` / `MilesSensor` / `XAudio2Sensor`) or a custom OpenAL DLL name.
-4. **Audio plays, no subtitle:** Enable **`Log Unmatched CRC32`** in **`F8`**; check `max_distance` or `capture_stereo_sfx`.
+4. **Audio plays, no subtitle:** Enable **`Log Unmatched Audio`** in **`F8`**; check `max_distance` or `capture_stereo_sfx`.
 5. **Overlay not visible:** Check which render backend hooked in `retrocc.log` (DX12 games are not yet supported).
 
 ---
@@ -138,15 +140,15 @@ RetroCC спроектирован как модульный оверлей: я�
 
 Сводку практических правил («как надо и как не надо делать») см. в [BEST_PRACTICES.md](BEST_PRACTICES.md).
 
-\---
+---
 
-## 1\. Как искать реплики, аудио и связывать их с субтитрами
+## 1. Как искать реплики, аудио и связывать их с субтитрами
 
 ### Вариант А: Через рантайм (без распаковки архивов)
 
 Самый универсальный способ, работает даже если ресурсы зашифрованы или упакованы в проприетарный формат:
 
-1. В `retrocc/config.ini` включите `log\_unmatched\_crc = 1`.
+1. В `retrocc/config.ini` включите `log_unmatched_crc = 1`.
 2. Пройдите нужный эпизод и откройте `retrocc.log`:
 
 ```text
@@ -159,27 +161,27 @@ RetroCC спроектирован как модульный оверлей: я�
 
 1. Извлеките аудиоресурсы (RAW PCM, WAV, OGG, ADPCM и т.д.).
 2. **Важно:** движок игры перед отправкой в аудио-API часто декодирует или ресемплирует звук (например, `.ogg` -> `PCM16`, или 8-bit -> 16-bit). Поэтому `CRC32` в `subtitles.tsv` должен считаться **именно по тем PCM-байтам, которые попадают в перехваченный аудиобуфер** (`alBufferData`, `IDirectSoundBuffer::Unlock`, `IXAudio2SourceVoice::SubmitSourceBuffer` и т.д.).
-3. Настройте порог дистанции `max\_distance` в `retrocc/config.ini` под единицы координат конкретной игры (`1.0 = 1 м` во многих движках, в других могут использоваться произвольные мировые единицы; `0` отключает фильтр по дистанции).
+3. Настройте порог дистанции `max_distance` в `retrocc/config.ini` под единицы координат конкретной игры (`1.0 = 1 м` во многих движках, в других могут использоваться произвольные мировые единицы; `0` отключает фильтр по дистанции).
 
 ### Подводные камни с аудио
 
-* **Имя модуля OpenAL:** `OpenALSensor` (`src/backends/hooks/openal/openal\_sensor.cpp`) по умолчанию находит и при `Options::preload = true` заранее подгружает локальный `OpenAL32.dll` / `soft\_oal.dll` из папки игры или системный `wrap\_oal.dll` (либо имя из `Options::dll\_name`). Если игра использует статически слинкованный OpenAL или другое имя DLL — передайте его в `Options` или адаптируйте сенсор.
+* **Имя модуля OpenAL:** `OpenALSensor` (`src/backends/hooks/openal/openal_sensor.cpp`) по умолчанию находит и при `Options::preload = true` заранее подгружает локальный `OpenAL32.dll` / `soft_oal.dll` из папки игры или системный `wrap_oal.dll` (либо имя из `Options::dll_name`). Если игра использует статически слинкованный OpenAL или другое имя DLL — передайте его в `Options` или адаптируйте сенсор.
 * **Стерео vs моно:** в `OpenALSensor` моно-буферы (`MONO8`/`MONO16`) идут как геймплейные SFX (`AudioEvent`), а стерео-потоки (`STEREO16`) — как музыка и видеоролики (`MediaEvent::SyncAudio`). В другой игре озвучка может быть в стерео — тогда нужно изменить фильтр формата в сенсоре.
-* **Питч, ресемплинг и разные декодеры:** если игра меняет `AL\_PITCH` при воспроизведении, сам PCM-буфер в `alBufferData` не меняется — `CRC32` остаётся стабильным. Но если движок ресемплирует/декодирует звук (`.ogg`/`.mp3`/ADPCM) иначе, чем статический индекс, используйте 64-битный аудио-отпечаток (`tools/fingerprint\_audio.py` или `tools/dict\_tool.py` -> 9-я колонка `fingerprint` в `subtitles.tsv` или `fingerprints.tsv`): `Dictionary::find\_sound()` автоматически подберёт совпадение по расстоянию Хэмминга (`<= 8` бит).
+* **Питч, ресемплинг и разные декодеры:** если игра меняет `AL_PITCH` при воспроизведении, сам PCM-буфер в `alBufferData` не меняется — `CRC32` остаётся стабильным. Но если движок ресемплирует/декодирует звук (`.ogg`/`.mp3`/ADPCM) иначе, чем статический индекс, используйте 64-битный аудио-отпечаток (`tools/fingerprint_audio.py` или `tools/dict_tool.py` -> 9-я колонка `fingerprint` в `subtitles.tsv` или `fingerprints.tsv`): `Dictionary::find_sound()` автоматически подберёт совпадение по расстоянию Хэмминга (`<= 8` бит).
 * **DirectSound / Miles / XAudio2:** `DirectSoundSensor` поддерживает `DuplicateSoundBuffer`, 3D-позиционирование (`IDirectSound3DBuffer`/`Listener`) и фоллбэк на `GetVolume`/`GetPan` для программных 3D-микшеров; `MilesSensor` перехватывает `mss32.dll`; `XAudio2Sensor` поддерживает версии `2.7`–`2.9`.
-* **Озвучка по таблице ID или резолверу в `.exe`:** если имена звуков и их привязки захардкожены в бинарнике, можно перехватить игровую функцию `PlaySound(...)` и передавать `sfx\_id`/`resource\_name`, либо подключить `host.subs.set\_fallback\_resolver(...)` для доразрешения промахов по CRC/отпечатку.
+* **Озвучка по таблице ID или резолверу в `.exe`:** если имена звуков и их привязки захардкожены в бинарнике, можно перехватить игровую функцию `PlaySound(...)` и передавать `sfx_id`/`resource_name`, либо подключить `host.subs.set_fallback_resolver(...)` для доразрешения промахов по CRC/отпечатку.
 
-\---
+---
 
-## 1.1. Время на прочтение (TTL), приоритеты, кулдауны и SFX-эффекты (`\[CC]`)
+## 1.1. Время на прочтение (TTL), приоритеты, кулдауны и SFX-эффекты (`[CC]`)
 
-### Время показа и анимация (`src/core/subs/dictionary.cpp`, `src/core/subs/subtitle\_manager.cpp`)
+### Время показа и анимация (`src/core/subs/dictionary.cpp`, `src/core/subs/subtitle_manager.cpp`)
 
-* Для каждой записи `subtitles.tsv` время показа вычисляется из `duration\_sec` и длины текста:
-$$\\text{TTL} = \\text{clamp}(\\max(\\text{duration\_sec} \\times 1000 + \\text{tail\_ms},\\; \\text{utf8\_chars} \\times 50),\\; 1500,\\; 30000)\\text{ мс}$$
-По умолчанию `tail\_ms = 1200` (настраивается в `[Subtitles]`), минимум показа — $1.5$ с, максимум — $30.0$ с. Новая реплика от того же говорящего (не `CC`) плавно гасит предыдущую (`fade-out`).
+* Для каждой записи `subtitles.tsv` время показа вычисляется из `duration_sec` и длины текста:
+$$\\text{TTL} = \\text{clamp}(\\max(\\text{duration_sec} \\times 1000 + \\text{tail_ms},\\; \\text{utf8_chars} \\times 50),\\; 1500,\\; 30000)\\text{ мс}$$
+По умолчанию `tail_ms = 1200` (настраивается в `[Subtitles]`), минимум показа — $1.5$ с, максимум — $30.0$ с. Новая реплика от того же говорящего (не `CC`) плавно гасит предыдущую (`fade-out`).
 * Плавное появление (`fade-in`): $130$ мс; плавное затухание (`fade-out`): $320$ мс.
-* HUD-уведомления о подборе (`push\_hud`): длительность $2600$ мс, до $3$ строк сверху, защита от покадрового повтора ($350$ мс).
+* HUD-уведомления о подборе (`push_hud`): длительность $2600$ мс, до $3$ строк сверху, защита от покадрового повтора ($350$ мс).
 
 ### Очередь и вытеснение
 
@@ -204,17 +206,17 @@ $$\\text{TTL} = \\text{clamp}(\\max(\\text{duration\_sec} \\times 1000 + \\text{
   * Кулдаун на повтор идентичного текста: $6.0$ с.
 * **Боевые выкрики врагов (`priority == 2`) и контекстные SFX (`speaker == CC`, `priority == 1`):**
 
-  * Кулдаун по **идентичному тексту `text\_ru`**: $3.5$ с (`kCombatTextCooldown = 3500` мс) — разные `crc32` с одинаковым текстом не дублируются.
+  * Кулдаун по **идентичному тексту `text_ru`**: $3.5$ с (`kCombatTextCooldown = 3500` мс) — разные `crc32` с одинаковым текстом не дублируются.
   * Ограничение частоты на говорящего при `priority == 2`: не чаще $1$ строки за $2.5$ с (так толпа врагов не забивает весь буфер).
   * Повторные вызовы фоновых звуков не продлевают таймер уже показанной строки.
 
-### Рекомендации по SFX-эффектам (`\[CC]`)
+### Рекомендации по SFX-эффектам (`[CC]`)
 
-* Для тактически значимых звуков без речи (обнаружение врага, рык босса, сирена, звонок, тревога) используйте `speaker = CC`, `priority = 1`, пустой `text\_en` и краткую ремарку в квадратных скобках `\[...]` в `text\_ru` (выводится курсивом без имени говорящего).
-* Для сверхкоротких звуков ($0.3\\text{–}0.7$ с) в `subtitles.tsv` рекомендуется указывать `duration\_sec >= 1.200` для наглядности таблицы (ядро в любом случае гарантирует минимум $1.5$ с).
+* Для тактически значимых звуков без речи (обнаружение врага, рык босса, сирена, звонок, тревога) используйте `speaker = CC`, `priority = 1`, пустой `text_en` и краткую ремарку в квадратных скобках `[...]` в `text_ru` (выводится курсивом без имени говорящего).
+* Для сверхкоротких звуков ($0.3\\text{–}0.7$ с) в `subtitles.tsv` рекомендуется указывать `duration_sec >= 1.200` для наглядности таблицы (ядро в любом случае гарантирует минимум $1.5$ с).
 * Не добавляйте в словарь одиночные выстрелы, шаги и частые удары — они перегружают экран без тактической пользы.
 
-\---
+---
 
 ## 1.2. Оформление реплик и шрифты
 
@@ -225,11 +227,11 @@ $$\\text{TTL} = \\text{clamp}(\\max(\\text{duration\_sec} \\times 1000 + \\text{
 * Контекстные звуки (`speaker == CC`) выводятся курсивом без имени говорящего.
 * Диапазоны глифов: Basic Latin + Latin-1 (`0x0020–0x00FF`), кириллица (`0x0400–0x052F`), пунктуация (`0x2010–0x203A`) и `№` (`0x2116`). По умолчанию используются системные шрифты Windows (`Palatino` / `Georgia` / `Arial`), либо свой `.ttf` через `custom_font` в `profile.ini` / `config.ini`.
 
-\---
+---
 
-## 2\. Как искать захардкоженный текст, HUD и текстуры
+## 2. Как искать захардкоженный текст, HUD и текстуры
 
-### 1\. Текст, зашитый в `.exe` / `.dll`
+### 1. Текст, зашитый в `.exe` / `.dll`
 
 Во многих играх строки интерфейса, подбора предметов, субтитров или записок лежат прямо в секции `.rdata` исполняемого файла (UTF-8, UTF-16LE, Windows-1251 или CP437):
 
@@ -241,67 +243,67 @@ $$\\text{TTL} = \\text{clamp}(\\max(\\text{duration\_sec} \\times 1000 + \\text{
    * переводите её через `retrocc/lang/<lang>/ui.tsv` (`ключ \\t перевод`);
    * если движок сам рендерит шрифт и не поддерживает кириллицу/UTF-8, может понадобиться патч таблицы глифов или подмена атласа.
 
-### 2\. Текст, запечённый в текстуры / спрайты / растровые шрифты
+### 2. Текст, запечённый в текстуры / спрайты / растровые шрифты
 
 В играх 90-х и консольных портах надписи меню, таблички или HUD-иконки нередко хранятся как картинки (`.dds`, `.tga`, `.pcx`, `.png`, `.art`, `.lmp`):
 
 * **Если это HUD-сообщение по событию (подбор предмета, секрет):** не пытайтесь распознавать картинку — перехватывайте сам факт события (звук подбора по `CRC32` или вызов игровой функции) и выводите `HudLine` / `SubtitleLine` через `OverlayUI`.
 * **Если это записка/книга с запечённым текстом на текстуре:** перехватите привязку/загрузку текстуры (или её ID/хеш) и отправьте `DocumentEvent` в `DocManager` с текстом из `retrocc/lang/<lang>/docs.tsv`.
 
-### 3\. Видеоролики и кат-сцены (`.bik`, `.smk`, `.ogv`, `.mp4`, `.avi`)
+### 3. Видеоролики и кат-сцены (`.bik`, `.smk`, `.ogv`, `.mp4`, `.avi`)
 
 1. Отследите открытие файла видео (`CreateFileW` или внутренний декодер) и отправляйте `MediaEvent::Open` с именем файла (без расширения) -> `SrtPlayer` автоматически подхватит `retrocc/lang/<lang>/movies/<name>.srt`.
 2. Синхронизируйте таймер по аудиопотоку (`MediaEvent::SyncAudio`) и сбрасывайте субтитры при остановке (`MediaEvent::Close`).
 3. В `.srt` поддерживаются префиксы говорящих (`Голос:`, `Диктор:`, `CC:`); строки без префикса по умолчанию относятся к `Announcer`.
 
-### 4\. Форматы словарей и правило первой строки (важно)
+### 4. Форматы словарей и правило первой строки (важно)
 
-* **`subtitles.tsv` (8–9 столбцов, 9-й — опциональный `fingerprint`), `ui.tsv` (2 столбца: `key \\t localized\_text`), `docs.tsv` (4 столбца: `doc\_id \\t kind \\t title \\t text`):** первая строка файла **всегда** пропускается как заголовок. Если создать `ui.tsv` или `docs.tsv` без шапки, первая запись будет проигнорирована.
-* **`fingerprints.tsv` (опционально, 2 столбца: `key \\t hex64\_fp`):** привязывает 64-битные аудио-отпечатки к записям по `crc32` или `sfx\_define` (первая строка — заголовок).
-* **`speakers.tsv` (3 столбца: `speaker\_id \\t display\_label \\t #RRGGBB`):** пропускает пустые строки, `#`-комментарии и строку, начинающуюся с `speaker\_id\\t`.
+* **`subtitles.tsv` (8–9 столбцов, 9-й — опциональный `fingerprint`), `ui.tsv` (2 столбца: `key \\t localized_text`), `docs.tsv` (4 столбца: `doc_id \\t kind \\t title \\t text`):** первая строка файла **всегда** пропускается как заголовок. Если создать `ui.tsv` или `docs.tsv` без шапки, первая запись будет проигнорирована.
+* **`fingerprints.tsv` (опционально, 2 столбца: `key \\t hex64_fp`):** привязывает 64-битные аудио-отпечатки к записям по `crc32` или `sfx_define` (первая строка — заголовок).
+* **`speakers.tsv` (3 столбца: `speaker_id \\t display_label \\t #RRGGBB`):** пропускает пустые строки, `#`-комментарии и строку, начинающуюся с `speaker_id\\t`.
 
-\---
+---
 
-## 3\. Рендер игры (`src/backends/render/`)
+## 3. Рендер игры (`src/backends/render/`)
 
 В `src/backends/render/` уже реализованы 5 графических бэкендов и режим автоопределения:
-- **`auto/`** (`-DRETROCC_RENDER=auto`, по умолчанию) — объединяет **DX11 + DX9 + DX8 + OpenGL + Vulkan** в одной прокси-DLL и атомарно захватывает активный API (`claim\_or\_is\_active`) с 400 мс лизом для переключения API на лету.
+- **`auto/`** (`-DRETROCC_RENDER=auto`, по умолчанию) — объединяет **DX11 + DX9 + DX8 + OpenGL + Vulkan** в одной прокси-DLL и атомарно захватывает активный API (`claim_or_is_active`) с 400 мс лизом для переключения API на лету.
 - **`dx11/`** — `IDXGISwapChain::Present` / `ResizeBuffers`, sRGB→UNORM RTV, сохранение RTV/DSV для совместимости со сторонними оверлеями.
 - **`dx9/`** — `IDirect3DDevice9::EndScene` / `Reset`, проверка BackBuffer RT, переинициализация при смене устройства, POINT/LINEAR сэмплеры.
 - **`dx8/`** — `IDirect3DDevice8::EndScene` / `Reset` с кэшированным `StateBlock` для старых Win32-игр.
-- **`gl/`** — `wglSwapBuffers` + `gdi32!SwapBuffers`, GLSL 150, защита от `GL\_FRAMEBUFFER\_SRGB`, `GL\_NEAREST` для `retro`, перепривязка `HWND`.
-- **`vulkan/`** — `IMGUI\_IMPL\_VULKAN\_NO\_PROTOTYPES`, `vkQueuePresentKHR`, пересборка swapchain-пайплайна.
+- **`gl/`** — `wglSwapBuffers` + `gdi32!SwapBuffers`, GLSL 150, защита от `GL_FRAMEBUFFER_SRGB`, `GL_NEAREST` для `retro`, перепривязка `HWND`.
+- **`vulkan/`** — `IMGUI_IMPL_VULKAN_NO_PROTOTYPES`, `vkQueuePresentKHR`, пересборка swapchain-пайплайна.
 
-Само ядро (`src/core/ui/overlay\_ui.cpp`, `banner\_renderer.cpp`) не зависит от графического API и рисует через `ImGui::GetForegroundDrawList()` (для пиксельного стиля `retro` сэмплер переключается через `DrawCallback\_SetSamplerNearest`). Для кастомных плашек и карточек документов профиль игры может подключить `OverlayHooks` (см. [docs/THEMING.md](THEMING.md)).
+Само ядро (`src/core/ui/overlay_ui.cpp`, `banner_renderer.cpp`) не зависит от графического API и рисует через `ImGui::GetForegroundDrawList()` (для пиксельного стиля `retro` сэмплер переключается через `DrawCallback_SetSamplerNearest`). Для кастомных плашек и карточек документов профиль игры может подключить `OverlayHooks` (см. [docs/THEMING.md](THEMING.md)).
 
 ### Как добавить другой графический API (например, DX12)
 
-Создайте бэкенд в `src/backends/render/<api>/` с контрактом `src/backends/render/render\_backend.hpp`:
+Создайте бэкенд в `src/backends/render/<api>/` с контрактом `src/backends/render/render_backend.hpp`:
 
 ```cpp
 struct Callbacks {
-    std::function<void(ImGuiIO\&, unsigned int screen\_height)> on\_init\_fonts;
-    std::function<void()> on\_frame;
+    std::function<void(ImGuiIO\&, unsigned int screen_height)> on_init_fonts;
+    std::function<void()> on_frame;
 };
 ```
 
-Например, для **DirectX 12** нужно перехватить `IDXGISwapChain3::Present` + `ExecuteCommandLists` и подключить `imgui\_impl\_win32` + `imgui\_impl\_dx12`.
+Например, для **DirectX 12** нужно перехватить `IDXGISwapChain3::Present` + `ExecuteCommandLists` и подключить `imgui_impl_win32` + `imgui_impl_dx12`.
 
-\---
+---
 
-## 4\. Выбор прокси-DLL и разрядности (`src/backends/proxy/`)
+## 4. Выбор прокси-DLL и разрядности (`src/backends/proxy/`)
 
 * **Разрядность (`x86` vs `x64`):** прокси-DLL и перехватчики должны собираться строго под архитектуру целевого `.exe`. Для оригинальных игр конца 90-х / 2000-х это почти всегда **x86 (Win32)**, тогда как для современных ремастеров — **x64**.
-* **Выбор системной DLL:** доступны готовые прокси `version.dll` (`src/backends/proxy/version\_dll/`), `winmm.dll` (`winmm\_dll/`) и `dinput8.dll` (`dinput8\_dll/`). Если целевая игра **не загружает их**, проверьте таблицу импорта (`dumpbin /imports game.exe` или `python tools/dict_tool.py probe`) и подготовьте прокси под одну из загружаемых системных библиотек:
+* **Выбор системной DLL:** доступны готовые прокси `version.dll` (`src/backends/proxy/version_dll/`), `winmm.dll` (`winmm_dll/`) и `dinput8.dll` (`dinput8_dll/`). Если целевая игра **не загружает их**, проверьте таблицу импорта (`dumpbin /imports game.exe` или `python tools/dict_tool.py probe`) и подготовьте прокси под одну из загружаемых системных библиотек:
 
   * `winmm.dll` (часто в играх 90-х/2000-х)
   * `dinput8.dll` / `dsound.dll`
   * `dxgi.dll` (DX11/DX12), `d3d9.dll` (DX9) или `opengl32.dll` (OpenGL)
 * В `.def`-файле и `proxy.cpp` перенаправьте экспорты выбранной системной DLL на оригинал из `System32` (или `SysWOW64` для x86).
 
-\---
+---
 
-## 5\. Структура нового игрового модуля (`games/<game>/`) и сборка
+## 5. Структура нового игрового модуля (`games/<game>/`) и сборка
 
 ### Дерево рантайм-файлов (`<game_dir>/retrocc/`)
 
@@ -334,16 +336,16 @@ struct Callbacks {
 3. Вызвать `host.load_assets()`, добавить сенсоры в `host.sensors`, при необходимости задать `host.subs.set_fallback_resolver(...)` и вызвать `host.init_sensors()`.
 4. Подключить рендер-бэкенд одной строкой `backends::render::install_host(host)`.
 
-\---
+---
 
-## 6\. Чеклист отладки («почему субтитры не появились»)
+## 6. Чеклист отладки («почему субтитры не появились»)
 
-Проверьте `<game\_dir>/retrocc.log`:
+Проверьте `<game_dir>/retrocc.log`:
 
 1. **Лог вообще не создался** — игра не загружает выбранную прокси-DLL (нужна другая системная DLL из таблицы импорта), не совпадает разрядность (`x86` vs `x64`) или не совпало имя `.exe` в `kTargetExe`.
 2. **Ошибка инициализации словаря** — проверьте наличие `retrocc/lang/<lang>/subtitles.tsv`, кодировку UTF-8 и 8 столбцов.
 3. **`OpenALSensor init failed`** — игра не использует `OpenAL32.dll` (либо использует другое имя DLL, либо другой аудио-API).
-4. **Звук играет, но субтитра нет** — включите `log\_unmatched\_crc = 1` и проверьте, появляется ли `audio: unmatched crc=0x...`; если в логе тишина, проверьте `max\_distance` (попробуйте `0`) или формат буфера (моно vs стерео).
+4. **Звук играет, но субтитра нет** — включите `log_unmatched_crc = 1` и проверьте, появляется ли `audio: unmatched crc=0x...`; если в логе тишина, проверьте `max_distance` (попробуйте `0`) или формат буфера (моно vs стерео).
 5. **Рендер не рисуется** — не сработал `backends::render::install` (игра использует неподдерживаемый API, например DX12, или специфический контекст).
 
 ---

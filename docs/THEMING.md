@@ -155,7 +155,7 @@ Returning `false` from any hook falls back to the built-in renderer in [banner_r
 ---
 
 <a id="русский"></a>
-*Language / Язык: **Русский** | [English](en/THEMING.md)*
+*Language / Язык: **Русский** | [English](THEMING.md)*
 
 В **RetroCC** оформление субтитров настраивается на двух уровнях:
 1. **Без перекомпиляции (`profile.ini` + `config.ini` + `speakers.tsv` + шрифты)** — для моддеров субтитров и игроков (`profile.ini` задаёт базовый стиль игры и включает тему `Game`, а `config.ini` хранит пользовательские правки; legacy `preset.ini` поддерживается как fallback).
