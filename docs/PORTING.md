@@ -130,6 +130,17 @@ Check `<game_dir>/retrocc.log`:
 
 ---
 
+## 8. Modding & Build Tools (`tools/`)
+
+- `tools/dict_tool.py` — all-in-one CLI/TUI for modders: `init`, `build` (archives + ASR), `check --fix`, `probe`.
+- `tools/align_srt.py` — `.srt` timing normalization and VAD snapping.
+- `tools/validate_tsv.py` — `subtitles.tsv` validator (8–9 columns, UTF-8, duplicate checks).
+- `tools/fingerprint_audio.py` — 64-bit perceptual audio fingerprint generator.
+- `tools/check_isolation.py` — verifies layer isolation between `src/core/` and `games/`.
+- `tools/package_release.py` — packages a release `.zip` archive.
+
+---
+
 <a id="русский"></a>
 RetroCC спроектирован как модульный оверлей: ядро (`src/core/`) не зависит от конкретной игры и общается с ней через события (`AudioEvent`, `MediaEvent`, `DocumentEvent`, `UiTextEvent`). При портировании на новую игру нужно адаптировать **три слоя**: прокси-загрузку, сенсоры (аудио/текст/видео) и рендер-бэкенд.
 
@@ -366,5 +377,16 @@ struct Callbacks {
 - **Ограниченная длительность SFX:** длинные сэмплы с эхом (гонг, рог, взрыв) урезаны по `duration_sec` до `2.5`–`3.0` с, чтобы не задерживаться на экране.
 - **Дистанция и анти-спам:** в `config.ini` задан адекватный `max_distance` под масштаб мира, чтобы не ловить реплики с другого конца карты.
 - **Кат-сцены и режимы экрана:** `.srt` для видеороликов синхронизированы, а после `Alt+Tab` и смены разрешения оверлей и шрифты отображаются без артефактов.
+
+---
+
+## 8. Инструменты для моддеров и сборки (`tools/`)
+
+- `tools/dict_tool.py` — CLI/TUI-комбайн: `init`, `build` (архивы + ASR), `check --fix`, `probe`.
+- `tools/align_srt.py` — выравнивание и VAD-привязка таймингов `.srt`.
+- `tools/validate_tsv.py` — валидатор словарей `subtitles.tsv` (8–9 колонок, UTF-8, дубли).
+- `tools/fingerprint_audio.py` — генератор 64-битных аудио-отпечатков.
+- `tools/check_isolation.py` — проверка изоляции слоёв `src/core/` и `games/`.
+- `tools/package_release.py` — упаковщик релизного `.zip`-архива.
 
 
