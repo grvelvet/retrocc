@@ -11,7 +11,7 @@ RetroCC/
 ├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
 ├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
 ├── agents/                          # Agent architecture reference (`CODE_MAP.md`)
-├── docs/                            # User/modder guides (`PORTING.md`, `BEST_PRACTICES.md`, `THEMING.md`, `RETROSPECTIVE.md`, `en/`)
+├── docs/                            # User/modder guides (`PORTING.md`, `BEST_PRACTICES.md`, `THEMING.md`, `RETROSPECTIVE.md`)
 ├── src/                             # Engine source tree (core + platform/render/audio backends)
 │   ├── core/                        # Game-agnostic engine core (no SafetyHook, GAPI, or audio API headers)
 │   │   ├── retrocc/                 # Public headers (types, event_bus, config, dictionary, fingerprint, overlay_ui, input_capture, profile_host, etc.)
