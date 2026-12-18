@@ -1,7 +1,5 @@
 # RetroCC Porting Guide / Руководство по портированию
 
-*Language / Язык: **[English](#english)** | **[Русский](#русский)***
-
 <a id="english"></a>
 *Language / Язык: [Русский](PORTING.md) | **English***
 
