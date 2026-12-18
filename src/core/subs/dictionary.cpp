@@ -1,0 +1,306 @@
+#include "retrocc/dictionary.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
+#include <format>
+#include <fstream>
+#include <ranges>
+
+#include "retrocc/config.hpp"
+#include "retrocc/fingerprint.hpp"
+#include "retrocc/util.hpp"
+
+namespace retrocc {
+namespace {
+
+// subtitles.tsv: crc32_u8 sfx_id sfx_define speaker duration_sec priority text_en text_ru [fingerprint]
+enum SubCol : std::size_t { kCrcU8, kId, kDefine, kSpeaker, kDuration, kPriority, kTextEn, kTextRu, kFingerprint, kSubMax };
+
+std::optional<std::uint32_t> parse_hex(std::string_view s) {
+    if (s.empty()) return std::nullopt;
+    std::uint32_t v{};
+    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 16);
+    if (ec != std::errc{} || p != s.data() + s.size()) return std::nullopt;
+    return v;
+}
+
+std::optional<std::uint64_t> parse_hex64(std::string_view s) {
+    if (s.empty() || s == "-") return std::nullopt;
+    if (s.starts_with("0x") || s.starts_with("0X")) s.remove_prefix(2);
+    if (s.empty()) return std::nullopt;
+    std::uint64_t v{};
+    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v, 16);
+    if (ec != std::errc{} || p != s.data() + s.size() || v == 0) return std::nullopt;
+    return v;
+}
+
+int parse_int(std::string_view s, int fallback = 0) {
+    int v{};
+    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    return (ec == std::errc{}) ? v : fallback;
+}
+
+double parse_double(std::string_view s, double fallback = 2.0) {
+    if (s.empty()) return fallback;
+    if (s.front() == '+') s.remove_prefix(1);
+    double v{};
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc{} || ptr == s.data() || !std::isfinite(v)) return fallback;
+    return std::clamp(v, 0.0, 3600.0);
+}
+
+void strip_bom(std::string& line, bool& first) {
+    if (first) {
+        first = false;
+        if (line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
+    }
+}
+
+void parse_hex_color(std::string_view hex, SpeakerStyle& st) {
+    if (const auto c = parse_hex_rgb(hex)) {
+        st.r = c->r;
+        st.g = c->g;
+        st.b = c->b;
+    }
+}
+
+} // namespace
+
+std::expected<void, std::string> Dictionary::load(const std::filesystem::path& lang_dir) {
+    const auto subs_path = lang_dir / "subtitles.tsv";
+    std::ifstream in(subs_path, std::ios::binary);
+    if (!in) return std::unexpected(std::format("cannot open {}", subs_path.string()));
+
+    entries_.clear();
+    sounds_.clear();
+    sounds_by_id_.clear();
+    sounds_by_name_.clear();
+    fingerprints_.clear();
+    ui_.clear();
+    speakers_.clear();
+
+    std::string line;
+    bool first_sub = true;
+    if (std::getline(in, line)) strip_bom(line, first_sub); // header
+    while (std::getline(in, line)) {
+        strip_bom(line, first_sub);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::array<std::string_view, kSubMax> col{};
+        std::size_t i = 0;
+        for (auto part : line | std::views::split('\t')) {
+            if (i == kSubMax) break;
+            col[i++] = std::string_view(part.begin(), part.end());
+        }
+        if (i < kFingerprint) continue;
+        const std::string_view text = !col[kTextRu].empty() ? col[kTextRu] : col[kTextEn];
+        if (text.empty()) continue;
+
+        const double dur = parse_double(col[kDuration], 2.0);
+        std::size_t utf8_chars = 0;
+        for (unsigned char ch : text) {
+            if ((ch & 0xC0u) != 0x80u) ++utf8_chars;
+        }
+        const int audio_ms = static_cast<int>(dur * 1000.0) + config().ttl_tail_ms;
+        const int read_ms = static_cast<int>(utf8_chars) * 50;
+        const int ms = std::clamp(std::max(audio_ms, read_ms), 1500, 30000);
+        const auto dur_ms = static_cast<std::uint32_t>(std::max(0.0, dur * 1000.0));
+        const std::size_t idx = entries_.size();
+        entries_.push_back({
+            .sfx_define = std::string(col[kDefine]),
+            .speaker = std::string(col[kSpeaker]),
+            .text = std::string(text),
+            .priority = parse_int(col[kPriority], 1),
+            .ttl = std::chrono::milliseconds(ms),
+            .duration_ms = dur_ms,
+        });
+
+        if (auto crc = parse_hex(col[kCrcU8]); crc && *crc != 0) {
+            sounds_.try_emplace(*crc, idx);
+        }
+        if (const int sid = parse_int(col[kId], 0); sid > 0) {
+            sounds_by_id_.try_emplace(static_cast<std::uint32_t>(sid), idx);
+        }
+        if (!col[kDefine].empty()) {
+            sounds_by_name_.try_emplace(to_lower_ascii(col[kDefine]), idx);
+        }
+        if (i > kFingerprint) {
+            if (auto fp = parse_hex64(col[kFingerprint])) {
+                fingerprints_.push_back({*fp, dur_ms, idx});
+            }
+        }
+    }
+
+    // Optional sidecar fingerprints.tsv: (key_crc_or_define \t hex64_fp)
+    if (std::ifstream fp_in(lang_dir / "fingerprints.tsv", std::ios::binary); fp_in) {
+        std::string fline;
+        bool first_fp = true;
+        if (std::getline(fp_in, fline)) strip_bom(fline, first_fp); // header
+        while (std::getline(fp_in, fline)) {
+            strip_bom(fline, first_fp);
+            if (!fline.empty() && fline.back() == '\r') fline.pop_back();
+            const auto tab = fline.find('\t');
+            if (tab == std::string::npos) continue;
+            const std::string_view key = std::string_view(fline).substr(0, tab);
+            const std::string_view fp_sv = std::string_view(fline).substr(tab + 1);
+            const auto fp = parse_hex64(fp_sv);
+            if (!fp || key.empty()) continue;
+
+            std::optional<std::size_t> target_idx;
+            if (auto crc = parse_hex(key); crc && *crc != 0) {
+                if (const auto it = sounds_.find(*crc); it != sounds_.end()) target_idx = it->second;
+            }
+            if (!target_idx) {
+                const std::string low = to_lower_ascii(key);
+                if (const auto it = sounds_by_name_.find(low); it != sounds_by_name_.end()) target_idx = it->second;
+            }
+            if (target_idx) {
+                fingerprints_.push_back({*fp, entries_[*target_idx].duration_ms, *target_idx});
+            }
+        }
+    }
+
+    // Optional ui.tsv: key_en_lower \t text_localized
+    if (std::ifstream ui_in(lang_dir / "ui.tsv", std::ios::binary); ui_in) {
+        std::string uline;
+        bool first_ui = true;
+        if (std::getline(ui_in, uline)) strip_bom(uline, first_ui);
+        while (std::getline(ui_in, uline)) {
+            strip_bom(uline, first_ui);
+            if (!uline.empty() && uline.back() == '\r') uline.pop_back();
+            const auto tab = uline.find('\t');
+            if (tab == std::string::npos) continue;
+            auto k = uline.substr(0, tab);
+            auto v = uline.substr(tab + 1);
+            if (!k.empty() && !v.empty()) ui_.try_emplace(std::move(k), std::move(v));
+        }
+    }
+
+    // Optional speakers.tsv: speaker_id \t display_label \t #RRGGBB
+    if (std::ifstream sp_in(lang_dir / "speakers.tsv", std::ios::binary); sp_in) {
+        std::string sline;
+        bool first_sp = true;
+        while (std::getline(sp_in, sline)) {
+            strip_bom(sline, first_sp);
+            if (!sline.empty() && sline.back() == '\r') sline.pop_back();
+            if (sline.empty() || sline.front() == '#' || sline.starts_with("speaker_id\t")) continue;
+            std::array<std::string_view, 3> col{};
+            std::size_t i = 0;
+            for (auto part : sline | std::views::split('\t')) {
+                if (i == 3) break;
+                col[i++] = std::string_view(part.begin(), part.end());
+            }
+            if (i >= 2 && !col[0].empty() && !col[1].empty()) {
+                SpeakerStyle st{.label = std::string(col[1])};
+                if (i >= 3 && !col[2].empty()) parse_hex_color(col[2], st);
+                speakers_.try_emplace(std::string(col[0]), std::move(st));
+            }
+        }
+    }
+
+    if (sounds_.empty() && sounds_by_id_.empty() && sounds_by_name_.empty()) {
+        return std::unexpected("subtitles.tsv contains no valid entries");
+    }
+    return {};
+}
+
+std::optional<SoundEntry> Dictionary::find_sound(std::uint32_t crc32) const {
+    if (const auto it = sounds_.find(crc32); it != sounds_.end()) return entries_[it->second];
+    return std::nullopt;
+}
+
+std::optional<SoundEntry> Dictionary::find_sound_by_id(std::uint32_t sfx_id) const {
+    if (const auto it = sounds_by_id_.find(sfx_id); it != sounds_by_id_.end()) return entries_[it->second];
+    return std::nullopt;
+}
+
+std::optional<SoundEntry> Dictionary::find_sound_by_name(std::string_view resource_name) const {
+    if (resource_name.empty()) return std::nullopt;
+    const std::string low = to_lower_ascii(resource_name);
+    if (const auto it = sounds_by_name_.find(low); it != sounds_by_name_.end()) return entries_[it->second];
+    std::string_view sv(low);
+    if (const auto slash = sv.find_last_of("/\\"); slash != std::string_view::npos) {
+        sv.remove_prefix(slash + 1);
+    }
+    if (const auto dot = sv.rfind('.'); dot != std::string_view::npos && dot > 0) {
+        sv = sv.substr(0, dot);
+    }
+    if (const auto it = sounds_by_name_.find(sv); it != sounds_by_name_.end()) return entries_[it->second];
+    return std::nullopt;
+}
+
+std::optional<SoundEntry> Dictionary::find_sound_by_fingerprint(std::uint64_t fp, std::uint32_t duration_ms,
+                                                                int max_hamming) const {
+    if (fp == 0 || fingerprints_.empty()) return std::nullopt;
+
+    const FingerprintEntry* best = nullptr;
+    int best_dist = max_hamming + 1;
+    std::uint32_t best_dur_diff = UINT32_MAX;
+
+    for (const auto& fe : fingerprints_) {
+        const int d = fingerprint_distance(fp, fe.fp);
+        if (d > max_hamming) continue;
+        if (duration_ms > 250 && fe.duration_ms > 250) {
+            const std::uint32_t lo = std::min(duration_ms, fe.duration_ms);
+            const std::uint32_t hi = std::max(duration_ms, fe.duration_ms);
+            if (hi > static_cast<std::uint64_t>(lo) * 4) continue;
+        }
+        const std::uint32_t dur_diff = (duration_ms > 0 && fe.duration_ms > 0)
+                                           ? (duration_ms > fe.duration_ms ? duration_ms - fe.duration_ms
+                                                                           : fe.duration_ms - duration_ms)
+                                           : 0;
+        if (d < best_dist || (d == best_dist && dur_diff < best_dur_diff)) {
+            best_dist = d;
+            best_dur_diff = dur_diff;
+            best = &fe;
+        }
+    }
+    if (best) return entries_[best->entry_idx];
+    return std::nullopt;
+}
+
+std::optional<SoundEntry> Dictionary::find_sound(const AudioEvent& ev, const char** out_match_kind) const {
+    auto matched = [&](std::optional<SoundEntry> e, const char* kind) -> std::optional<SoundEntry> {
+        if (e && out_match_kind) *out_match_kind = kind;
+        return e;
+    };
+    // Level 1: exact match (CRC32 -> sfx_id -> resource_name)
+    if (ev.crc32 != 0) {
+        if (auto e = find_sound(ev.crc32)) return matched(std::move(e), "CRC");
+    }
+    if (ev.sfx_id != 0) {
+        if (auto e = find_sound_by_id(ev.sfx_id)) return matched(std::move(e), "ID");
+    }
+    if (!ev.resource_name.empty()) {
+        if (auto e = find_sound_by_name(ev.resource_name)) return matched(std::move(e), "RES");
+    }
+    // Level 2: perceptual audio fingerprint fallback
+    if (ev.audio_fp != 0) {
+        if (auto e = find_sound_by_fingerprint(ev.audio_fp, ev.duration_ms)) return matched(std::move(e), "FP");
+    }
+    if (out_match_kind) *out_match_kind = "MISS";
+    return std::nullopt;
+}
+
+std::optional<std::string> Dictionary::find_ui(std::string_view key) const {
+    if (const auto it = ui_.find(key); it != ui_.end()) return it->second;
+    return std::nullopt;
+}
+
+std::optional<SpeakerStyle> Dictionary::find_speaker(std::string_view speaker) const {
+    if (const auto it = speakers_.find(speaker); it != speakers_.end()) return it->second;
+    return std::nullopt;
+}
+
+std::optional<std::string> Dictionary::find_speaker_by_label(std::string_view label) const {
+    if (speakers_.contains(label)) return std::string(label);
+    for (const auto& [id, st] : speakers_) {
+        if (st.label == label) return id;
+    }
+    return std::nullopt;
+}
+
+} // namespace retrocc

@@ -1,0 +1,137 @@
+# RetroCC — Agent Code Map
+
+Compact architectural reference for AI agents porting **RetroCC** (`v1.3.0`, C++23) to new games or extending engine backends.
+
+---
+
+## 1. Layer Boundaries & Directory Map
+
+```
+RetroCC/
+├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
+├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
+├── agents/                          # Agent architecture reference (`CODE_MAP.md`)
+├── docs/                            # User/modder guides (`PORTING.md`, `BEST_PRACTICES.md`, `THEMING.md`, `RETROSPECTIVE.md`, `en/`)
+├── src/                             # Engine source tree (core + platform/render/audio backends)
+│   ├── core/                        # Game-agnostic engine core (no SafetyHook, GAPI, or audio API headers)
+│   │   ├── retrocc/                 # Public headers (types, event_bus, config, dictionary, fingerprint, overlay_ui, input_capture, profile_host, etc.)
+│   │   ├── runtime/                 # config.cpp, log.cpp, profile_host.cpp
+│   │   ├── subs/                    # dictionary.cpp, fingerprint.cpp, subtitle_manager.cpp, srt_player.cpp, doc_manager.cpp
+│   │   └── ui/                      # overlay_ui.cpp, banner_renderer.cpp, settings_menu.cpp, overlay_internal.hpp
+│   └── backends/
+│       ├── CMakeLists.txt           # Backend registry (`retrocc_input`, `retrocc_render`) + `retrocc_add_game_dll(...)`
+│       ├── input/                   # Win32 + DirectInput8 F8 input capture (`input_capture.cpp`, `input_capture_backend.hpp`)
+│       ├── proxy/                   # System32 forwarding proxies (`version_dll`, `dinput8_dll`, `winmm_dll`) + `generic_profile.cpp` (Zero-C++)
+│       ├── render/                  # Unified render build (`CMakeLists.txt`, `render_utils.hpp`, `auto`, `dx11`, `dx9`, `dx8`, `gl`, `vulkan`)
+│       └── hooks/                   # `audio_common.hpp`, `hook_utils.hpp` (`install_inline_hook`) + `openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`
+├── games/
+│   ├── _template/                   # Minimal Zero-C++ skeleton (`CMakeLists.txt` without `SOURCES` + `assets/retrocc/profile.ini` `[Profile]`)
+│   ├── blood_fs/                    # Reference profile (anuket_x64.exe, OpenAL, KEX font hook, movie .ogv hook)
+│   ├── manhunt/                     # x86 profile (manhunt.exe, version.dll, DX8, MilesSensor, BinkOpen/DoFrame/Close native video subs + RetroCC gameplay)
+│   └── thief_gold/                  # x86 profile (THIEF.EXE, winmm.dll, DX9, OpenAL/DSound, movie .avi hook, cSfxSlot::Start resource_name hook)
+├── scripts/
+│   └── thief_gold/                  # Legacy game-specific offline extraction/transcription scripts (moved out of C++ profiles)
+├── tests/
+│   └── core_tests.cpp               # CTest suite: Dictionary, SubtitleManager, SrtPlayer, DocManager, EventBus, ProfileHost shutdown, FallbackResolver, profile.ini/preset.ini, input_capture_logic
+└── tools/
+    ├── align_srt.py                 # Shifts, normalizes (CPS/TSV durations), and VAD-snaps .srt cue timings against media/WAV
+    ├── check_isolation.py           # Verifies zero game-specific leakage in core/ and cross-game isolation in games/
+    ├── dict_tool.py                 # All-in-one modder CLI/TUI: init, build (audio/archive + Whisper + merge), check (--fix), probe
+    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py`, `tui.py`)
+    ├── validate_tsv.py              # Validates subtitles.tsv (UTF-8, 8-9 cols, CRC/ID/define/fp, optional --speakers)
+    ├── fingerprint_audio.py         # Generates 64-bit audio fingerprints from WAV/OGG/MP3/CRF
+    └── package_release.py           # Packages dist/RetroCC-v<ver>-<game>.zip
+```
+
+---
+
+## 2. Runtime Data Flow
+
+```
+[Audio / UI / Media Hooks] (any thread)
+        │  bus.push(AudioEvent | MediaEvent | DocumentEvent | UiTextEvent)
+        ▼
+    EventBus (mutex-protected queue)
+        │  bus.drain() on render thread inside ProfileHost::process_frame()
+        ▼
+ ┌──────┴────────────────────────────────────────┐
+ │ AudioEvent    -> SubtitleManager::on_audio()  │ (skipped while SrtPlayer::is_active())
+ │ MediaEvent    -> SrtPlayer::on_media()        │ (Open clears gameplay lines)
+ │ DocumentEvent -> DocManager::on_document()    │
+ │ UiTextEvent   -> SubtitleManager::on_ui_text()│
+ └──────┬────────────────────────────────────────┘
+        ▼
+ OverlayUI::render_frame(snap, hud, doc, &subs, &dict, reload_cb)
+        │  ImGui::GetForegroundDrawList() + F8/F10 hotkeys
+        ▼
+ Active RenderBackend (DX11 / DX9 / DX8 / OpenGL / Vulkan) -> Present / SwapBuffers / EndScene
+```
+
+---
+
+## 3. Core Contracts & Constants
+
+### `AudioEvent` (`src/core/retrocc/types.hpp`)
+- `kind`: `Play` | `Stop`
+- `crc32`: raw PCM buffer IEEE CRC-32 (optional if `sfx_id` or `resource_name` is set)
+- `sfx_id`: engine numeric sound ID (optional)
+- `resource_name`: filename or symbolic ID (optional; matched case-insensitively and by stem)
+- `source_id`: opaque channel/source handle used by `AudioEvent::Kind::Stop`
+- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix kept in core, hidden from `F8` UI while 3D pan across games is unreliable)
+
+### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
+Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
+- `TTL = clamp(max(duration_sec * 1000 + tail_ms, utf8_chars * 50), 1500, 30000)` ms (`tail_ms = 1200` in `[Subtitles]`); new line from same non-`CC` speaker fades previous line (`kFadeOutMs`).
+
+### `SubtitleManager` Rules (`src/core/subs/subtitle_manager.cpp`)
+- `kMaxLines = 5`, `kFadeInMs = 130`, `kFadeOutMs = 320`.
+- Fallback resolver: `set_fallback_resolver(fn)` is invoked on audio lookup miss (when `resource_name` is empty) to resolve an engine-level sound name and retry lookup cleanly without duplicate `recent_audio()` entries.
+- Eviction: when full, replaces minimum-`priority` entry if `victim->priority <= incoming.priority`.
+- Dialogue focus: while any active (not fading out) entry has `priority >= 7`, incoming `priority <= 5` non-`CC` lines are skipped; when a new `priority >= 7` line is added, existing `priority <= 5` non-`CC` lines softly fade (`kFadeOutMs`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
+- Cooldowns:
+  - `priority >= 8`: `2000 ms` per `crc32`/`sfx_id` (`kVoiceCrcCooldown`); distinct lines never blocked; repeats refresh `expires`.
+  - `priority <= 2` or `CC`: `3500 ms` per identical `text_ru` (`kCombatTextCooldown`) + `2500 ms` per-speaker rate limit at `priority == 2`.
+  - `priority == 3` / `Announcer`: `10000 ms`; `priority == 4` (looping/ambient NPC speech): `30000 ms`; `5 <= priority <= 7`: `6000 ms`.
+- `AudioEvent::Kind::Stop` (when `clear_on_audio_stop = 1`): clamps matching `source_id` entry's `expires` to `now + kFadeOutMs`.
+
+### Runtime Files (`<game_dir>/retrocc/`)
+- `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/package_release.py` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
+- `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
+- `config.ini` — auto-created on first run; logs go to `<game_dir>/retrocc.log`.
+- `lang/<lang>/subtitles.tsv` — UTF-8, **header on line 1 (always skipped)**, 8 tab columns:
+  `crc32_u8  sfx_id  sfx_define  speaker  duration_sec  priority  text_en  text_ru` (`crc32_u8` may be `-` or `0` if matched by `sfx_id`/`sfx_define`).
+- `lang/<lang>/speakers.tsv` — optional, skips `#` and `speaker_id\t`, 3 tab columns: `speaker_id  display_label  #RRGGBB`.
+- `lang/<lang>/ui.tsv` — optional, **header on line 1 (skipped)**, 2 tab columns: `key  localized_text`.
+- `lang/<lang>/docs.tsv` — optional, **header on line 1 (skipped)**, 4 tab columns: `doc_id  kind  title  text`.
+- `lang/<lang>/movies/<name>.srt` — optional cutscene cues; `Speaker:` prefixes resolve via `speakers.tsv`.
+
+---
+
+## 4. Porting Checklist for a New Game
+
+1. **Inspect target binary:** architecture (`x64` vs `x86`), imported DLLs (`version.dll` / `dinput8.dll` / `winmm.dll`), render API (DX11/DX9/GL/Vulkan), audio API (OpenAL/DirectSound/XAudio2/custom).
+2. **Copy `games/_template/` -> `games/<game>/` (Zero-C++ by default):**
+   - For standard games (no custom memory hooks), keep `CMakeLists.txt` without `SOURCES` (`retrocc_add_game_dll(retrocc_<game> PROXY ... HOOKS ...)` automatically links `generic_profile.cpp`) and configure `[Profile]` + visuals in `assets/retrocc/profile.ini` (legacy `preset.ini` fallback is also supported).
+   - Only add `game_profile.cpp` + `SOURCES` if the game requires custom hooks (`KexFontSensor`, `NativeSubsSensor`, `thief_sound_hook.hpp`): pass `reserved` and `&shutdown` to `ProfileHost::run_dll_main(...)`; all core audio/media sensors and `render::install_host(...)` (`render::shutdown()`) tear down hooks on `FreeLibrary`.
+   - Register the matching audio sensor (`OpenALSensor` auto-detects/preloads local `OpenAL32.dll` / `soft_oal.dll` or `wrap_oal.dll`, `DirectSoundSensor`, `MilesSensor`, `XAudio2Sensor`, or a custom `ISensor`) and call `backends::render::install_host(h)` (with optional `h.subs.set_fallback_resolver(...)` if needed).
+   - Add game-specific sensors if needed (movie open/close -> `MediaEvent`, HUD text -> `UiTextEvent`, notes -> `DocumentEvent`).
+3. **Build & Test (`build_x64` for 64-bit, `build_x86` for 32-bit):**
+   ```powershell
+   cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<game> -DRETROCC_RENDER=auto
+   cmake --build build_x64
+   ctest --test-dir build_x64 --output-on-failure
+   ```
+4. **Discover & Validate Subtitles:**
+   - Use `F8` (`Audio Log` / `Log Unmatched Audio` — shows `Key` and match kind `CRC` / `ID` / `RES` / `FP` / `MISS`) + `F10` hot-reload.
+   - Run `python tools/validate_tsv.py "<game_dir>/retrocc/lang/<lang>/subtitles.tsv" --speakers "<game_dir>/retrocc/lang/<lang>/speakers.tsv"`.
+
+---
+
+## 5. Engine Defaults & Game Isolation
+
+The engine core (`src/core/`), render/audio/proxy/input backends (`src/backends/`), root `CMakeLists.txt`, and `tools/` are game-agnostic (no game-specific profiles or speaker hardcoding outside `games/<game>/`):
+- **Build defaults (`CMakeLists.txt`):** supports both x86 and x64 toolchains; `RETROCC_GAME` defaults to `_template` and `RETROCC_RENDER` defaults to `auto`. Pass `-DRETROCC_GAME=<game>` when building a concrete profile (and `--game-name <game>` to `tools/package_release.py`).
+- **Config defaults (`src/core/retrocc/config.hpp`):** `lang = "en"`, `max_audio_distance = 0.0f` (unlimited until configured per game), `enable_enemies = true` (filters `priority == 2` combat barks), and neutral `default_rcc` closed rounded banner (`style = Modern`, `banner_bg = "#101214"`, `bg_opacity = 0.68f`, `border_thickness` / `banner_border_width = 0.0f`, `banner_rounding = 6.0f`, `banner_wing_ratio = 0.0f`, `text_color = "#F2EDE4"`, `cc_color = "#B8BCC4"`, `text_opacity = 0.96f`). Game profiles with specific coordinate scales or styling should ship `retrocc/profile.ini` and/or `retrocc/config.ini`.
+- **Speaker labels & colors (`src/core/ui/overlay_ui.cpp`):** resolved from `lang/<lang>/speakers.tsv` (fallback: `NPC` cyan or `cfg.text_color` when `show_speaker == false`).
+- **Cooldowns (`src/core/subs/subtitle_manager.cpp`):** driven purely by numeric `priority` tiers (`>= 8`, `4..7`, `3`/`Announcer`, `2`, `<= 1`/`CC`) with no hardcoded character names.
+- **Decoupled HUD/Overlay (`OverlayHooks` & 3-theme model):** `games/<game>/` profiles configure their signature visuals via `retrocc/profile.ini`, `host.mutable_game_preset()`, and/or `host.ui.set_hooks({on_draw_banner, on_draw_doc})` while `src/core/` maintains an isolated neutral `default_config()` (`default_rcc`) and `custom` mode. `Retro Pixelation` (`style = retro/modern`) lives in `F8` (`F9` is freed); `F8` and `F10` remain intact across all modes. Run `python tools/check_isolation.py` to verify zero cross-game leakage (see `docs/en/THEMING.md`).

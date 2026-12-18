@@ -1,0 +1,16 @@
+build/
+build_*/
+dist/
+out/
+.vs/
+.vscode/
+__pycache__/
+*.py[cod]
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.exe
+*.pdb
+*.log
