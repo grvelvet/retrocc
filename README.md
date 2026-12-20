@@ -12,9 +12,11 @@ Modular C++23 subtitle & closed-captions overlay engine for classic PC games —
 
 ## Why RetroCC?
 
-Many classic PC games and console ports from the late 1990s and 2000s shipped with **no in-game subtitles at all** — often English-only, with captions limited to cutscenes or, in rare cases, text hardcoded inside proprietary archives. Adding subtitles or a translation meant patching game resources and `.exe` binaries, which is how most fan localizations and mods have traditionally been built.
+Most games from the late 1990s and 2000s had no subtitles at all. Official translations were usually limited to five core languages and only covered menus and documents, leaving spoken dialogue untranslated. Text was often locked inside proprietary archives, so localizing a game meant unpacking assets and patching the `.exe`.
 
-RetroCC grew out of [HLCC](https://github.com/grvelvet/HLCC) (a subtitle engine for the original *Half-Life*) as a universal overlay: drop a proxy DLL next to the `.exe` to intercept audio/video events and the game's renderer on the fly, displaying customizable multi-language subtitles and `[CC]` cues from plain `.tsv` / `.srt` files without touching original game files. Modern render backends are included for remasters as well. Porting a game is still meticulous work, but the heavy lifting is already done — in rare cases a bit of C++ is needed, and that workflow is covered in the documentation.
+RetroCC, which grew out of the [HLCC](https://github.com/grvelvet/HLCC) subtitle engine for *Half-Life*, lets you add subtitles in dozens of languages without touching original game files. A proxy DLL next to the `.exe` intercepts audio and rendering on the fly, reading multi-language subtitles and `[CC]` cues from plain `.tsv` or `.srt` files. Modern render backends for remasters are supported as well.
+
+To add a new game, build the `.dll` from source and transcribe/tag dialogue either manually or with speech-recognition models. If a rare engine requires custom C++ hooks, the documentation includes a step-by-step guide.
 
 ## Features
 
