@@ -1,6 +1,8 @@
 # RetroCC Changelog
 
 ## Unreleased
+- **Simplified build workflow (`CMakePresets.json` & `build.bat`):**
+  - Added `CMakePresets.json` (`x64`, `x86`, `x64-msvc`, `x86-msvc` configure/build/test presets) and one-command Windows `build.bat <preset> [profile] [render]`, plus a single-line `winget` toolchain setup command in docs.
 - **Unified modding CLI/TUI (`tools/dict_tool.py` + `tools/lib/`):**
   - Consolidated `align_srt.py`, `fingerprint_audio.py`, `validate_tsv.py`, and `package_release.py` into modular `tools/lib/{srt_align,audio_fp,tsv_validate,packager}.py` exposed as `dict_tool.py` subcommands (`align`, `fingerprint`, `check`, `package`) and TUI menu items, keeping `tools/check_isolation.py` as a standalone CI guard.
 - **Documentation overhaul (Diátaxis layout):**

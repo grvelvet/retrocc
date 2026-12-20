@@ -30,29 +30,27 @@ RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and
 
 ## Building from Source (`x64` / `x86`)
 
-Requires **CMake >= 3.25**, **Ninja** (or Visual Studio MSVC), and a **C++23** compiler (LLVM-MinGW `clang++` or MSVC). First configure downloads `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`), and `vulkan_headers` (`v1.3.296`) via `FetchContent` (no external DirectX or Vulkan SDK required).
-
-**64-bit (`build_x64/`):**
+Requires **CMake >= 3.25**, **Ninja** + **LLVM-MinGW** (or Visual Studio MSVC), and **Git**. Quick one-line toolchain install on Windows:
 ```powershell
-cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-cmake --build build_x64 --parallel
-ctest --test-dir build_x64 -C Release --output-on-failure
+winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+```
+First configure downloads `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`), and `vulkan_headers` (`v1.3.296`) via `FetchContent` (no external DirectX or Vulkan SDK required).
+
+**Option 1 — One-command build & test (`build.bat`):**
+```powershell
+.\build.bat x64 _template        # 64-bit LLVM-MinGW + Ninja -> build_x64/
+.\build.bat x86 my_game          # 32-bit LLVM-MinGW + Ninja -> build_x86/
+.\build.bat x86-msvc my_game dx9 # 32-bit MSVC + explicit render backend
 ```
 
-**32-bit (`build_x86/`, LLVM-MinGW `i686` or MSVC `Win32`):**
+**Option 2 — Direct `CMakePresets.json` (`x64`, `x86`, `x64-msvc`, `x86-msvc`):**
 ```powershell
-# LLVM-MinGW x86:
-cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-cmake --build build_x86 --parallel
-ctest --test-dir build_x86 -C Release --output-on-failure
-
-# Or MSVC multi-config (use -A x64 for 64-bit):
-# cmake -S . -B build_x86 -A Win32 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-# cmake --build build_x86 --config Release --parallel
-# ctest --test-dir build_x86 -C Release --output-on-failure
+cmake --preset x64 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build --preset x64 --parallel
+ctest --preset x64
 ```
 
-- **Output DLL:** `build_<arch>/<proxy>.dll` (Ninja) or `build_<arch>/Release/<proxy>.dll` (MSVC).
+- **Output DLL:** `build_<arch>/<proxy>.dll` (`x64` / `x86`) or `build_<arch>/Release/<proxy>.dll` (`x64-msvc` / `x86-msvc`).
 - **Layer isolation check:** `python -B tools/check_isolation.py`.
 
 ---

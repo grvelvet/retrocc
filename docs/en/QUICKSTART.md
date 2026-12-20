@@ -10,7 +10,11 @@ This linear tutorial walks you from cloning the repository to seeing your first 
 
 ## Prerequisites
 
-- **C++23 build tools:** CMake `>= 3.25`, Ninja (or Visual Studio MSVC), and a C++23 compiler (LLVM-MinGW `clang++` or MSVC). Internet access is needed on the first configure for `FetchContent` (`safetyhook`, `zydis`, `imgui`, `vulkan_headers`).
+- **C++23 build tools:** CMake `>= 3.25`, Ninja, LLVM-MinGW `clang++` (or Visual Studio MSVC), and Git. Quick one-line install on Windows:
+  ```powershell
+  winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+  ```
+  *(Internet access is needed on the first configure for `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
 - **Python 3.10+:** required for `tools/dict_tool.py` (standard library only for `probe`, `init`, `check`, and `--asr none`).
 
 ---
@@ -62,25 +66,21 @@ Copy-Item -Recurse games\_template games\my_game
 
 ## Step 3. Build the Proxy DLL (`x64` or `x86`)
 
-Always use `build_x64/` for 64-bit games and `build_x86/` for 32-bit games:
+Run `build.bat` with the matching architecture (`x64` or `x86`; use `x64-msvc` / `x86-msvc` for Visual Studio MSVC):
 
-**64-bit (`build_x64/`):**
 ```powershell
-cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=my_game -DRETROCC_RENDER=auto
-cmake --build build_x64 --parallel
+# 64-bit:
+.\build.bat x64 my_game
+
+# 32-bit:
+.\build.bat x86 my_game
 ```
 
-**32-bit (`build_x86/`, LLVM-MinGW `i686`):**
-```powershell
-cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=my_game -DRETROCC_RENDER=auto
-cmake --build build_x86 --parallel
-```
-
-*(With MSVC multi-config generators, use `-A x64` or `-A Win32` and `cmake --build build_x86 --config Release --parallel`.)*
+*(Under the hood `build.bat` runs `cmake --preset <arch> -DRETROCC_GAME=my_game`, `cmake --build --preset <arch>`, `ctest --preset <arch>`, and `tools/check_isolation.py` using [CMakePresets.json](../../CMakePresets.json).)*
 
 **Output DLL path:**
-- Ninja: `build_x64/<proxy>.dll` or `build_x86/<proxy>.dll` (e.g. `build_x86/version.dll`).
-- MSVC multi-config: `build_x64/Release/<proxy>.dll` or `build_x86/Release/<proxy>.dll`.
+- `x64` / `x86` (Ninja): `build_x64/<proxy>.dll` or `build_x86/<proxy>.dll` (e.g. `build_x86/version.dll`).
+- `x64-msvc` / `x86-msvc`: `build_x64/Release/<proxy>.dll` or `build_x86/Release/<proxy>.dll`.
 
 ---
 

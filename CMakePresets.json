@@ -1,0 +1,104 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "x64",
+      "displayName": "x64 Release (LLVM-MinGW + Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "x86_64-w64-mingw32-clang",
+        "CMAKE_CXX_COMPILER": "x86_64-w64-mingw32-clang++",
+        "RETROCC_RENDER": "auto"
+      }
+    },
+    {
+      "name": "x86",
+      "displayName": "x86 Release (LLVM-MinGW + Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "i686-w64-mingw32-clang",
+        "CMAKE_CXX_COMPILER": "i686-w64-mingw32-clang++",
+        "RETROCC_RENDER": "auto"
+      }
+    },
+    {
+      "name": "x64-msvc",
+      "displayName": "x64 Release (MSVC)",
+      "binaryDir": "${sourceDir}/build_x64",
+      "architecture": "x64",
+      "cacheVariables": {
+        "RETROCC_RENDER": "auto"
+      }
+    },
+    {
+      "name": "x86-msvc",
+      "displayName": "x86 Release (MSVC)",
+      "binaryDir": "${sourceDir}/build_x86",
+      "architecture": "Win32",
+      "cacheVariables": {
+        "RETROCC_RENDER": "auto"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "x64",
+      "configurePreset": "x64"
+    },
+    {
+      "name": "x86",
+      "configurePreset": "x86"
+    },
+    {
+      "name": "x64-msvc",
+      "configurePreset": "x64-msvc",
+      "configuration": "Release"
+    },
+    {
+      "name": "x86-msvc",
+      "configurePreset": "x86-msvc",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "x64",
+      "configurePreset": "x64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "x86",
+      "configurePreset": "x86",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "x64-msvc",
+      "configurePreset": "x64-msvc",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "x86-msvc",
+      "configurePreset": "x86-msvc",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

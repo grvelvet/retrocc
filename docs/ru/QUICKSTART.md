@@ -10,7 +10,11 @@
 
 ## Что понадобится
 
-- **Инструменты сборки C++23:** CMake `>= 3.25`, Ninja (или Visual Studio MSVC) и компилятор C++23 (LLVM-MinGW `clang++` или MSVC). При первой конфигурации нужен интернет для `FetchContent` (`safetyhook`, `zydis`, `imgui`, `vulkan_headers`).
+- **Инструменты сборки C++23:** CMake `>= 3.25`, Ninja, LLVM-MinGW `clang++` (или Visual Studio MSVC) и Git. Быстрая установка одной командой на Windows:
+  ```powershell
+  winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+  ```
+  *(При первой конфигурации нужен интернет для `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
 - **Python 3.10+:** для `tools/dict_tool.py` (команды `probe`, `init`, `check` и `--asr none` работают на стандартной библиотеке).
 
 ---
@@ -62,25 +66,21 @@ Copy-Item -Recurse games\_template games\my_game
 
 ## Шаг 3. Сборка прокси-DLL (`x64` или `x86`)
 
-Используйте строго `build_x64/` для 64-битных игр и `build_x86/` для 32-битных:
+Запустите `build.bat` с нужной разрядностью (`x64` или `x86`; для Visual Studio MSVC используйте `x64-msvc` / `x86-msvc`):
 
-**64-битная сборка (`build_x64/`):**
 ```powershell
-cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=my_game -DRETROCC_RENDER=auto
-cmake --build build_x64 --parallel
+# 64-битная сборка:
+.\build.bat x64 my_game
+
+# 32-битная сборка:
+.\build.bat x86 my_game
 ```
 
-**32-битная сборка (`build_x86/`, LLVM-MinGW `i686`):**
-```powershell
-cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=my_game -DRETROCC_RENDER=auto
-cmake --build build_x86 --parallel
-```
-
-*(Для multi-config генераторов MSVC используйте `-A x64` или `-A Win32` и `cmake --build build_x86 --config Release --parallel`.)*
+*(Под капотом `build.bat` вызывает `cmake --preset <arch> -DRETROCC_GAME=my_game`, `cmake --build --preset <arch>`, `ctest --preset <arch>` и `tools/check_isolation.py` из [CMakePresets.json](../../CMakePresets.json).)*
 
 **Где лежит готовая DLL:**
-- Ninja: `build_x64/<proxy>.dll` или `build_x86/<proxy>.dll` (например, `build_x86/version.dll`).
-- MSVC multi-config: `build_x64/Release/<proxy>.dll` или `build_x86/Release/<proxy>.dll`.
+- `x64` / `x86` (Ninja): `build_x64/<proxy>.dll` или `build_x86/<proxy>.dll` (например, `build_x86/version.dll`).
+- `x64-msvc` / `x86-msvc`: `build_x64/Release/<proxy>.dll` или `build_x86/Release/<proxy>.dll`.
 
 ---
 

@@ -9,6 +9,7 @@ Compact architectural reference for porting **RetroCC** (`v1.3.0`, C++23) to new
 ```
 RetroCC/
 ├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
+├── CMakePresets.json / build.bat    # Build/test presets (x64, x86, x64-msvc, x86-msvc) and one-command Windows wrapper
 ├── README.md / README.ru.md         # Project overview and documentation index (EN / RU)
 ├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
 ├── docs/

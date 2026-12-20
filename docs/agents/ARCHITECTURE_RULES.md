@@ -24,17 +24,16 @@ Follow strict layer separation between the engine core (`src/core/`), platform/r
 
 ## 4. Build Directories & Mandatory Verification
 
-- Perform all **64-bit** builds strictly in `build_x64/`:
+- Use `CMakePresets.json` / `build.bat` (all **64-bit** builds go strictly into `build_x64/`, all **32-bit** builds into `build_x86/`):
   ```powershell
-  cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<game> -DRETROCC_RENDER=auto
-  cmake --build build_x64 --parallel
-  ctest --test-dir build_x64 -C Release --output-on-failure
+  .\build.bat x64 <game>
+  .\build.bat x86 <game>
   ```
-- Perform all **32-bit** builds strictly in `build_x86/`:
+  Or directly via CMake presets (`x64`, `x86`, `x64-msvc`, `x86-msvc`):
   ```powershell
-  cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=<game> -DRETROCC_RENDER=auto
-  cmake --build build_x86 --parallel
-  ctest --test-dir build_x86 -C Release --output-on-failure
+  cmake --preset x64 -DRETROCC_GAME=<game>
+  cmake --build --preset x64 --parallel
+  ctest --preset x64
   ```
 - **Never** create per-game build directories (`build_<game>/`) or `build/` — reconfigure `build_x64/` or `build_x86/` with `-DRETROCC_GAME=<game>`.
 - After code or structural changes:

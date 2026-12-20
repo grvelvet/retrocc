@@ -30,29 +30,27 @@ RetroCC спроектирован как модульный оверлей: я�
 
 ## Сборка из исходников (`x64` / `x86`)
 
-Требуются **CMake >= 3.25**, **Ninja** (или Visual Studio MSVC) и компилятор **C++23** (LLVM-MinGW `clang++` или MSVC). При первой конфигурации `FetchContent` скачивает `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`) и `vulkan_headers` (`v1.3.296`) — отдельная установка DirectX SDK или Vulkan SDK не нужна.
-
-**64-битная сборка (`build_x64/`):**
+Требуются **CMake >= 3.25**, **Ninja** + **LLVM-MinGW** (или Visual Studio MSVC) и **Git**. Быстрая установка тулчейна на Windows одной командой:
 ```powershell
-cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-cmake --build build_x64 --parallel
-ctest --test-dir build_x64 -C Release --output-on-failure
+winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+```
+При первой конфигурации `FetchContent` скачивает `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`) и `vulkan_headers` (`v1.3.296`) — отдельная установка DirectX SDK или Vulkan SDK не нужна.
+
+**Вариант 1 — сборка и тесты одной командой (`build.bat`):**
+```powershell
+.\build.bat x64 _template        # 64-bit LLVM-MinGW + Ninja -> build_x64/
+.\build.bat x86 my_game          # 32-bit LLVM-MinGW + Ninja -> build_x86/
+.\build.bat x86-msvc my_game dx9 # 32-bit MSVC + явный рендер-бэкенд
 ```
 
-**32-битная сборка (`build_x86/`, LLVM-MinGW `i686` или MSVC `Win32`):**
+**Вариант 2 — напрямую через `CMakePresets.json` (`x64`, `x86`, `x64-msvc`, `x86-msvc`):**
 ```powershell
-# LLVM-MinGW x86:
-cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-cmake --build build_x86 --parallel
-ctest --test-dir build_x86 -C Release --output-on-failure
-
-# Либо MSVC multi-config (для 64-bit используйте -A x64):
-# cmake -S . -B build_x86 -A Win32 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
-# cmake --build build_x86 --config Release --parallel
-# ctest --test-dir build_x86 -C Release --output-on-failure
+cmake --preset x64 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build --preset x64 --parallel
+ctest --preset x64
 ```
 
-- **Готовая DLL:** `build_<arch>/<proxy>.dll` (Ninja) или `build_<arch>/Release/<proxy>.dll` (MSVC).
+- **Готовая DLL:** `build_<arch>/<proxy>.dll` (`x64` / `x86`) или `build_<arch>/Release/<proxy>.dll` (`x64-msvc` / `x86-msvc`).
 - **Проверка изоляции слоёв:** `python -B tools/check_isolation.py`.
 
 ---
