@@ -118,6 +118,6 @@ cmake --build build_x86 --parallel
 
 ## Next Steps
 
-- **[TOOLS.md](TOOLS.md)** — automate dictionary creation with `dict_tool.py build` (Whisper / external CLI / HTTP ASR), `fingerprint_audio.py`, `align_srt.py`, `validate_tsv.py`, and `package_release.py`.
+- **[TOOLS.md](TOOLS.md)** — automate dictionary creation, Whisper / external / HTTP ASR, `.srt` alignment, fingerprinting, validation, and release packaging via `dict_tool.py`.
 - **[PORTING.md](PORTING.md)** — multi-tier matching (`CRC`/`ID`/`RES`/`FP`), priorities, cooldowns, `.srt` cutscenes, and hybrid C++ profiles.
 - **[THEMING.md](THEMING.md)** — full `config.ini` / `profile.ini` reference, custom fonts, speaker colors, and `OverlayHooks`.

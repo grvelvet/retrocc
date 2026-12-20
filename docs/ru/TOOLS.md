@@ -6,65 +6,59 @@
 
 ## Содержание
 - [1. Схема пайплайна моддера](#1-схема-пайплайна-моддера)
-- [2. `tools/dict_tool.py` — универсальный CLI и TUI](#2-toolsdict_toolpy--универсальный-cli-и-tui)
-- [3. Подключение нейросетей (ASR) в `dict_tool.py` и постобработка](#3-подключение-нейросетей-asr-в-dict_toolpy-и-постобработка)
-- [4. `tools/align_srt.py` — тайминги `.srt` и VAD-привязка](#4-toolsalign_srtpy--тайминги-srt-и-vad-привязка)
-- [5. `tools/fingerprint_audio.py` — 64-битные аудио-отпечатки](#5-toolsfingerprint_audiopy--64-битные-аудио-отпечатки)
-- [6. `tools/validate_tsv.py` — валидатор словарей](#6-toolsvalidate_tsvpy--валидатор-словарей)
-- [7. `tools/package_release.py` — упаковка релизного `.zip`](#7-toolspackage_releasepy--упаковка-релизного-zip)
+- [2. `tools/dict_tool.py` — единый CLI и TUI](#2-toolsdict_toolpy--единый-cli-и-tui)
+- [3. Подключение нейросетей (`dict_tool.py build`) и постобработка](#3-подключение-нейросетей-dict_toolpy-build-и-постобработка)
+- [4. Выравнивание `.srt` роликов (`dict_tool.py align`)](#4-выравнивание-srt-роликов-dict_toolpy-align)
+- [5. 64-битные аудио-отпечатки (`dict_tool.py fingerprint`)](#5-64-битные-аудио-отпечатки-dict_toolpy-fingerprint)
+- [6. Валидация словарей (`dict_tool.py check`)](#6-валидация-словарей-dict_toolpy-check)
+- [7. Упаковка релизного `.zip` (`dict_tool.py package`)](#7-упаковка-релизного-zip-dict_toolpy-package)
 - [8. `tools/check_isolation.py` — проверка изоляции слоёв](#8-toolscheck_isolationpy--проверка-изоляции-слоёв)
-- [9. Вспомогательные модули (`tools/lib/`)](#9-вспомогательные-модули-toolslib)
+- [9. Внутренние модули (`tools/lib/`)](#9-внутренние-модули-toolslib)
 - [10. Игровые офлайн-скрипты (`scripts/<game>/`)](#10-игровые-офлайн-скрипты-scriptsgame)
 
 ---
 
 ## 1. Схема пайплайна моддера
 
-Все скрипты требуют **Python 3.10+**. Опциональные зависимости для декодирования не-WAV форматов и встроенного Whisper перечислены в [tools/requirements.txt](../../tools/requirements.txt).
+Все задачи моддера объединены в единой точке входа — **`tools/dict_tool.py`** (Python 3.10+). Опциональные зависимости для декодирования не-WAV форматов и встроенного Whisper перечислены в [tools/requirements.txt](../../tools/requirements.txt).
 
 ```text
 1. Разведка .exe и архивов      ->  dict_tool.py probe <game.exe>
 2. Создание заготовок TSV       ->  dict_tool.py init <lang_dir>
 3. Индексация аудио + ASR       ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
-   (только для 8-кол. TSV)      ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
-4. Выравнивание .srt роликов    ->  align_srt.py <lang_dir>/movies --media <game_movies>
+   (только для 8-кол. TSV)      ->  dict_tool.py fingerprint <audio_src> --out <lang_dir>/fingerprints.tsv
+4. Выравнивание .srt роликов    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
 5. Чистка и валидация TSV       ->  dict_tool.py check <lang_dir> --fix
-                                    validate_tsv.py <lang_dir>/subtitles.tsv --speakers <lang_dir>/speakers.tsv
-6. Проверка изоляции ядра       ->  python -B tools/check_isolation.py
-7. Сборка релизного .zip        ->  package_release.py --game-dir <game_dir> --game-name <game> --dll <dll>
+6. Проверка изоляции ядра (CI)  ->  python -B tools/check_isolation.py
+7. Сборка релизного .zip        ->  dict_tool.py package --game-dir <game_dir> --game-name <game> --dll <dll>
 ```
 
 ---
 
-## 2. `tools/dict_tool.py` — универсальный CLI и TUI
+## 2. `tools/dict_tool.py` — единый CLI и TUI
 
-**Назначение:** главный комбайн для разведки `.exe`, создания стартовых TSV, индексации аудио/архивов с распознаванием речи (ASR) и безопасным слиянием в `subtitles.tsv`, а также чистки и валидации словарей.
+**Интерактивный TUI:** запуск `python tools/dict_tool.py` без аргументов (или `python tools/dict_tool.py tui`) открывает двуязычное консольное меню RU/EN со всеми 7 сценариями (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). Язык определяется автоматически через `RETROCC_LANG`, `LC_ALL`, `LANG` или язык Windows.
 
-**Интерактивный TUI:** запуск `python tools/dict_tool.py` без аргументов (или `python tools/dict_tool.py tui`) открывает консольное меню с автоопределением языка RU/EN (через `RETROCC_LANG`, `LC_ALL`, `LANG` или язык Windows).
+### Обзор подкоманд
 
-**Входные и выходные файлы:**
-- `probe <target>`: читает PE-заголовки `.exe` и соседних `.dll`, сканирует архивы и ролики → выводит отчёт в консоль.
-- `init <out_dir>`: создаёт шаблоны `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, `docs.tsv` (уже существующие файлы не перезаписывает).
-- `build <audio_src> <out_dir>`: читает папку со звуками или ZIP-совместимый архив (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf` или любой файл с сигнатурой `PK\x03\x04`) с форматами `.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc` → создаёт/обновляет `<out_dir>/subtitles.tsv` (сохраняя резервную копию `subtitles.tsv.bak`), дополняет `<out_dir>/speakers.tsv` и запускает `validate_tsv`.
-- `check <dir> [--fix]`: проверяет `<dir>/subtitles.tsv` (и `<dir>/speakers.tsv`); при `--fix` убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы во всех TSV-файлах в `<dir>`.
-
-### Подкоманды и ключевые флаги
-
-| Подкоманда | Аргументы / флаги | Описание |
+| Подкоманда | Аргументы / ключевые флаги | Описание |
 | --- | --- | --- |
 | `probe` | `<target>` | Разведка `.exe` или папки игры: разрядность (`x86`/`x64`), статические и delay-load импорты, соседние `.dll`, подходящие прокси (в `CMakeLists.txt` `PROXY` указывайте `version`/`winmm`/`dinput8` без `_dll`), рендер/аудио API, подсказки по 40+ форматам архивов и видеоролики. |
-| `init` | `<out_dir>` | Создать стартовые `speakers.tsv`, `subtitles.tsv`, `ui.tsv` и `docs.tsv`. |
-| `build` | `<audio_src> <out_dir>` | Просканировать аудио, посчитать `crc32_u8` декодированного PCM и 64-битный `fingerprint`, прогнать ASR и слить с существующим `subtitles.tsv` без затирания ручных переводов. |
+| `init` | `<out_dir>` | Создать стартовые `speakers.tsv`, `subtitles.tsv`, `ui.tsv` и `docs.tsv` (существующие файлы не перезаписывает). |
+| `build` | `<audio_src> <out_dir>` | Просканировать папку со звуками или ZIP-архив (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, `PK\x03\x04`), посчитать `crc32_u8` PCM и 64-битный `fingerprint`, прогнать ASR, слить с `subtitles.tsv` (с бэкапом `subtitles.tsv.bak`), обновить `speakers.tsv` и провалидировать. |
 | | `--model <name>` | Модель встроенного Whisper или поле `model` для HTTP API (`tiny`/`base`/`small`/`medium`/`large-v3`; по умолчанию `base`). |
 | | `--lang <code>` | Код языка озвучки (по умолчанию `en`). |
-| | `--speaker <id>` | Принудительный `speaker_id` (по умолчанию берётся из имени первой подпапки или `NPC`). |
+| | `--speaker <id>` | Принудительный `speaker_id` (по умолчанию имя первой подпапки или `NPC`). |
 | | `--asr <spec>` | Выбор ASR-бэкенда: пусто (встроенный Whisper), `none`/`off`/`no`, `http(s)://...`, пакетный CLI с `{dir}` или пофайловый CLI с `{wav}`. |
 | | `--device <dev>` | Устройство Whisper: `auto` (CUDA `float16` → `int8_float16` → CPU `int8`), `cuda` или `cpu`. |
 | | `--batch-size <n>` | Размер батча Whisper (`> 1` включает `BatchedInferencePipeline`; по умолчанию `1`). |
 | | `--prompt <text>` | Опциональный `initial_prompt` (имена персонажей, термины лора) для Whisper или HTTP ASR. |
 | | `--min-speech-sec <f>` | Клипы короче этого порога (в секундах) помечаются как `CC` / `[SFX]` (по умолчанию `0.45`). |
 | | `--retranscribe` | Перераспознать даже те строки, у которых уже есть не-плейсхолдерный текст в `subtitles.tsv`. |
-| `check` | `<dir> [--fix]` | Проверить `<dir>/subtitles.tsv` (и `speakers.tsv`, если есть). `--fix` чистит BOM, CRLF, пустые строки и хвостовые пробелы. |
+| `align` | `<srt_or_dir> [...]` | Сдвиг, нормализация (CPS / `subtitles.tsv`) и VAD-привязка `.srt` (см. [раздел 4](#4-выравнивание-srt-роликов-dict_toolpy-align)). |
+| `fingerprint` | `<src> [--out <tsv>]` | Расчёт 64-битных Goertzel-отпечатков аудио (см. [раздел 5](#5-64-битные-аудио-отпечатки-dict_toolpy-fingerprint)). |
+| `check` | `<dir_or_tsv> [--speakers <tsv>] [--fix]` | Проверка `subtitles.tsv` и `speakers.tsv`; `--fix` чистит BOM, CRLF, пустые строки и хвостовые пробелы (см. [раздел 6](#6-валидация-словарей-dict_toolpy-check)). |
+| `package` | `--game-dir <dir> --game-name <name> [...]` | Сборка релизного `.zip`-архива (см. [раздел 7](#7-упаковка-релизного-zip-dict_toolpy-package)). |
 | `tui` | *(нет)* | Запустить интерактивное консольное меню. |
 
 *(Скрытые алиасы обратной совместимости для `build`: `--no-whisper`, `--asr-cmd`, `--asr-batch-cmd`, `--asr-url`.)*
@@ -76,15 +70,15 @@
 python tools/dict_tool.py probe "C:\Games\MyGame"
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\ru" --asr none
 
-# 2. Валидация и автопочинка BOM/CRLF/пробелов в папке языка
+# 2. Валидация и автопочинка BOM/CRLF/пустых строк/пробелов в папке языка
 python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\ru" --fix
 ```
 
 ---
 
-## 3. Подключение нейросетей (ASR) в `dict_tool.py` и постобработка
+## 3. Подключение нейросетей (`dict_tool.py build`) и постобработка
 
-`dict_tool.py build` переводит каждый декодированный клип в **16 кГц моно signed 16-bit PCM** (цепочка PyAV → NumPy → чистый Python) и поддерживает 4 режима через флаг `--asr`:
+`dict_tool.py build` переводит каждый декодированный клип (`.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc`) в **16 кГц моно signed 16-bit PCM** (цепочка PyAV → NumPy → чистый Python) и поддерживает 4 режима через флаг `--asr`:
 
 | Режим | Значение `--asr` | Как работает |
 | --- | --- | --- |
@@ -117,13 +111,11 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --asr "ht
 
 ---
 
-## 4. `tools/align_srt.py` — тайминги `.srt` и VAD-привязка
+## 4. Выравнивание `.srt` роликов (`dict_tool.py align`)
 
 **Назначение:** сдвигает тайминги, нормализует длительность показа (по `subtitles.tsv` или скорости чтения CPS), устраняет наложения реплик и умеет привязывать старт реплик к началу речи по энергетическому VAD.
 
 **Зависимости:** стандартная библиотека Python для `.srt`/`.wav`; для `--media` с видео/сжатым аудио (`.bik`, `.mp4`, `.avi`, `.ogg`, `.wmv`) требуется `ffmpeg` в `PATH`.
-
-**Вход и выход:** принимает один `.srt` или папку с `.srt` (рекурсивно); перезаписывает файлы на месте (если не задан `--dry-run`).
 
 | Флаг | По умолчанию | Описание |
 | --- | --- | --- |
@@ -141,53 +133,50 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --asr "ht
 
 ```powershell
 # Предпросмотр VAD-привязки и нормализации CPS по видеороликам
-python tools/align_srt.py "<game_dir>\retrocc\lang\ru\movies" --media "<game_dir>\movies" --cps 16 --dry-run
+python tools/dict_tool.py align "<game_dir>\retrocc\lang\ru\movies" --media "<game_dir>\movies" --cps 16 --dry-run
 
 # Сдвиг одного .srt файла на +350 мс с записью на диск
-python tools/align_srt.py "<game_dir>\retrocc\lang\ru\movies\intro.srt" --offset-ms 350
+python tools/dict_tool.py align "<game_dir>\retrocc\lang\ru\movies\intro.srt" --offset-ms 350
 ```
 
 ---
 
-## 5. `tools/fingerprint_audio.py` — 64-битные аудио-отпечатки
+## 5. 64-битные аудио-отпечатки (`dict_tool.py fingerprint`)
 
-**Назначение:** вычисляет 64-битный перцептивный Goertzel-отпечаток звука (бит-в-бит совпадает с `src/core/subs/fingerprint.cpp` на сыром PCM), чтобы субтитры срабатывали даже после ресемплинга или перекодирования. Примечание: `dict_tool.py build` уже заполняет 9-ю колонку `fingerprint` автоматически; отдельный `fingerprint_audio.py` нужен для генерации sidecar-файла `fingerprints.tsv` к 8-колоночным словарям (например, созданным через `scripts/thief_gold/index_snd_crf.py`).
+**Назначение:** вычисляет 64-битный перцептивный Goertzel-отпечаток звука (бит-в-бит совпадает с `src/core/subs/fingerprint.cpp` на сыром PCM), чтобы субтитры срабатывали даже после ресемплинга или перекодирования. Примечание: `dict_tool.py build` уже заполняет 9-ю колонку `fingerprint` автоматически; подкоманда `fingerprint` нужна для генерации sidecar-файла `fingerprints.tsv` к 8-колоночным словарям.
 
 **Зависимости:** `.wav` читается нативно (`wave`); для `.ogg`, `.mp3`, `.flac` требуется `av` (PyAV).
-
-**Вход и выход:** одиночный аудиофайл, папка или архив `.crf`/`.zip`. Печатает `<stem>\t<hex64>` в консоль либо пишет 2-колоночный `fingerprints.tsv` (`sfx_define\tfingerprint`) при указании `--out`.
 
 ### Примеры запуска
 
 ```powershell
 # Генерация sidecar-файла fingerprints.tsv из папки или .crf-архива
-python tools/fingerprint_audio.py "C:\Games\Thief Gold\RES\snd.crf" --out "<game_dir>\retrocc\lang\ru\fingerprints.tsv"
+python tools/dict_tool.py fingerprint "C:\Games\MyGame\snd.crf" --out "<game_dir>\retrocc\lang\ru\fingerprints.tsv"
 
 # Проверка одного WAV-файла
-python tools/fingerprint_audio.py "D:\Sounds\intro.wav"
+python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 ```
 
 ---
 
-## 6. `tools/validate_tsv.py` — валидатор словарей
+## 6. Валидация словарей (`dict_tool.py check`)
 
-**Назначение:** строгая предрелизная проверка `subtitles.tsv`: кодировка UTF-8, 8 или 9 колонок через Tab, валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv` при `--speakers`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке.
+**Назначение:** строгая предрелизная проверка `subtitles.tsv` (принимает как папку языка `<dir>`, так и прямой путь к `subtitles.tsv`): кодировка UTF-8, 8 или 9 колонок через Tab, валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке. Флаг `--fix` убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы.
 
 **Зависимости:** только стандартная библиотека Python.
 
-### Пример запуска
+### Примеры запуска
 
 ```powershell
-python tools/validate_tsv.py "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv"
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru" --fix
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv"
 ```
 
 ---
 
-## 7. `tools/package_release.py` — упаковка релизного `.zip`
+## 7. Упаковка релизного `.zip` (`dict_tool.py package`)
 
 **Назначение:** собирает готовый архив релиза: прокси-DLL в корень `.zip`, все файлы из `<game_dir>/retrocc/` (кроме `*.log`), а также `README.md`, `CHANGELOG.md` и `VERSION` в `retrocc/`.
-
-**Зависимости:** только стандартная библиотека Python.
 
 **Имя выходного архива:**
 - `<out_dir>/<game>-v<pack>_RetroCC-v<engine>.zip`, если задан `--pack-version` или существует `<game_dir>/retrocc/PACK_VERSION`;
@@ -205,18 +194,16 @@ python tools/validate_tsv.py "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speake
 ### Пример запуска
 
 ```powershell
-python tools/package_release.py --game-dir "C:\Games\MyGame" --game-name my_game --dll build_x86\version.dll --pack-version 1.0.0
+python tools/dict_tool.py package --game-dir "C:\Games\MyGame" --game-name my_game --dll build_x86\version.dll --pack-version 1.0.0
 ```
 
 ---
 
 ## 8. `tools/check_isolation.py` — проверка изоляции слоёв
 
-**Назначение:** автоматическая проверка архитектурного контракта: ищет запрещённые игровые токены (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) в `src/core/` (`.hpp`, `.h`, `.cpp`) и перекрёстные ссылки между играми в `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`).
+**Назначение:** отдельный скрипт для разработчиков и CI: ищет запрещённые игровые токены (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) в `src/core/` (`.hpp`, `.h`, `.cpp`) и перекрёстные ссылки между играми в `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`).
 
 **Зависимости:** только стандартная библиотека Python.
-
-### Пример запуска
 
 ```powershell
 python -B tools/check_isolation.py
@@ -224,22 +211,18 @@ python -B tools/check_isolation.py
 
 ---
 
-## 9. Вспомогательные модули (`tools/lib/`)
+## 9. Внутренние модули (`tools/lib/`)
 
-Внутренние модули для `tools/dict_tool.py` (не предназначены для прямого запуска):
-- **`tools/lib/pe_probe.py`** — разбор PE32/PE32+ заголовков (статические и delay-load таблицы импорта + соседние `.dll`), определение прокси-DLL (`version.dll`, `winmm.dll`, `dinput8.dll`), рендер/аудио API и база подсказок по 40+ форматам игровых архивов (`.pak`, `.wad`, `.crf`, `.pk3`, `.bsa`, `.fsb`, `.bnk` и др.).
-- **`tools/lib/tui.py`** — двуязычное (RU/EN) консольное меню со стрелками и прогресс-баром, вызываемое из `dict_tool.py` без аргументов или командой `tui`.
+Модули, которые подключает `tools/dict_tool.py`:
+- **`tools/lib/pe_probe.py`** — разбор PE32/PE32+ заголовков и база подсказок по 40+ архивам (`probe`).
+- **`tools/lib/audio_fp.py`** — 64-битные Goertzel-отпечатки и декодирование аудио (`fingerprint`, `build`).
+- **`tools/lib/tsv_validate.py`** — строгий валидатор `subtitles.tsv` и `speakers.tsv` (`check`, `build`).
+- **`tools/lib/srt_align.py`** — сдвиг `.srt`, нормализация CPS/TSV и VAD-привязка (`align`).
+- **`tools/lib/packager.py`** — сборка релизных `.zip`-архивов (`package`).
+- **`tools/lib/tui.py`** — двуязычное (RU/EN) интерактивное консольное меню (`tui`).
 
 ---
 
 ## 10. Игровые офлайн-скрипты (`scripts/<game>/`)
 
-По правилам архитектуры офлайн-скрипты конкретных игр хранятся в `scripts/<game>/`, не смешиваясь ни с C++-профилями в `games/<game>/`, ни с универсальными утилитами в `tools/`.
-
-Сейчас в репозитории:
-- **`scripts/thief_gold/index_snd_crf.py`** (`--snd-crf <path> --out-dir <path>`, только stdlib) — декодирует IMA ADPCM WAV внутри `RES/snd.crf` Dark Engine (который стандартный `wave` не открывает), сопоставляет 40+ голосовых папок Thief Gold (`garrett`, `guard1`, `hammer1`, `haunts` и др.) с таблицей спикеров, цветов и приоритетов, генерируя `speakers.tsv` и `subtitles.tsv`.
-- **`scripts/thief_gold/transcribe_thief.py`** (`--game-dir <path> --model large-v3 [--only-movies | --only-snd]`, требует `av`, `numpy`, `faster-whisper`) — транскрибирует речь из `RES/snd.crf` и ролики `MOVIES/*.AVI` с лор-подсказкой `THIEF_PROMPT`, размечает существ и эффекты как `[CC]` и отфильтровывает галлюцинации Whisper.
-
-**Когда использовать `scripts/<game>/` вместо `tools/`:**
-- Для всех новых игр начинайте с **`tools/dict_tool.py`** (он покрывает стандартные WAV/OGG/MP3/FLAC/ZIP/CRF/PK3 и любые ASR-бэкенды).
-- Выносите скрипт в **`scripts/<game>/`** только тогда, когда у игры нестандартный кодек/архив (как IMA ADPCM в `snd.crf`), фиксированная карта папок-персонажей или специфическая пакетная обработка кат-сцен.
+Офлайн-скрипты конкретных игр (для проприетарных кодеков или фиксированных таблиц спикеров) хранятся в `scripts/<game>/`, не смешиваясь ни с C++-профилями в `games/<game>/`, ни с универсальными утилитами в `tools/`. Для всех типовых игр начинайте с `tools/dict_tool.py`; выносите скрипт в `scripts/<game>/` только при наличии нестандартного кодека или распаковщика архивов.

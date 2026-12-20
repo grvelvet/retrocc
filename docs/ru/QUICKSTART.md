@@ -118,6 +118,6 @@ cmake --build build_x86 --parallel
 
 ## Куда двигаться дальше
 
-- **[TOOLS.md](TOOLS.md)** — автоматизация сборки словаря через `dict_tool.py build` (Whisper / внешний CLI / HTTP ASR), `fingerprint_audio.py`, `align_srt.py`, `validate_tsv.py` и `package_release.py`.
+- **[TOOLS.md](TOOLS.md)** — автоматизация сборки словаря, Whisper / внешний / HTTP ASR, выравнивание `.srt`, отпечатки, валидация и упаковка релиза через `dict_tool.py`.
 - **[PORTING.md](PORTING.md)** — многоуровневый поиск (`CRC`/`ID`/`RES`/`FP`), приоритеты, кулдауны, `.srt`-ролики и гибридные C++-профили.
 - **[THEMING.md](THEMING.md)** — полный справочник `config.ini` / `profile.ini`, кастомные шрифты, цвета спикеров и `OverlayHooks`.

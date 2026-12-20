@@ -6,65 +6,59 @@
 
 ## Contents
 - [1. Modder Pipeline Overview](#1-modder-pipeline-overview)
-- [2. `tools/dict_tool.py` — All-in-One CLI & TUI](#2-toolsdict_toolpy--all-in-one-cli--tui)
-- [3. ASR Backends in `dict_tool.py` & Post-Processing](#3-asr-backends-in-dict_toolpy--post-processing)
-- [4. `tools/align_srt.py` — Cutscene `.srt` Timing & VAD Snap](#4-toolsalign_srtpy--cutscene-srt-timing--vad-snap)
-- [5. `tools/fingerprint_audio.py` — 64-Bit Audio Fingerprints](#5-toolsfingerprint_audiopy--64-bit-audio-fingerprints)
-- [6. `tools/validate_tsv.py` — Dictionary Validator](#6-toolsvalidate_tsvpy--dictionary-validator)
-- [7. `tools/package_release.py` — Release `.zip` Packager](#7-toolspackage_releasepy--release-zip-packager)
+- [2. `tools/dict_tool.py` — Unified CLI & TUI](#2-toolsdict_toolpy--unified-cli--tui)
+- [3. ASR Backends (`dict_tool.py build`) & Post-Processing](#3-asr-backends-dict_toolpy-build--post-processing)
+- [4. Cutscene `.srt` Alignment (`dict_tool.py align`)](#4-cutscene-srt-alignment-dict_toolpy-align)
+- [5. 64-Bit Audio Fingerprints (`dict_tool.py fingerprint`)](#5-64-bit-audio-fingerprints-dict_toolpy-fingerprint)
+- [6. Dictionary Validation (`dict_tool.py check`)](#6-dictionary-validation-dict_toolpy-check)
+- [7. Release `.zip` Packaging (`dict_tool.py package`)](#7-release-zip-packaging-dict_toolpy-package)
 - [8. `tools/check_isolation.py` — Layer Isolation Audit](#8-toolscheck_isolationpy--layer-isolation-audit)
-- [9. Helper Modules (`tools/lib/`)](#9-helper-modules-toolslib)
+- [9. Internal Modules (`tools/lib/`)](#9-internal-modules-toolslib)
 - [10. Game-Specific Offline Scripts (`scripts/<game>/`)](#10-game-specific-offline-scripts-scriptsgame)
 
 ---
 
 ## 1. Modder Pipeline Overview
 
-All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and built-in Whisper live in [tools/requirements.txt](../../tools/requirements.txt).
+All modder workflows run through a single entry point — **`tools/dict_tool.py`** (Python 3.10+). Optional packages for non-WAV decoding and built-in Whisper live in [tools/requirements.txt](../../tools/requirements.txt).
 
 ```text
 1. Recon .exe / archives        ->  dict_tool.py probe <game.exe>
 2. Create starter TSVs          ->  dict_tool.py init <lang_dir>
 3. Index audio + run ASR        ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
-   (only for 8-col TSVs w/o FP) ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
-4. Align cutscene .srt files    ->  align_srt.py <lang_dir>/movies --media <game_movies>
+   (only for 8-col TSVs w/o FP) ->  dict_tool.py fingerprint <audio_src> --out <lang_dir>/fingerprints.tsv
+4. Align cutscene .srt files    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
 5. Clean & validate TSVs        ->  dict_tool.py check <lang_dir> --fix
-                                    validate_tsv.py <lang_dir>/subtitles.tsv --speakers <lang_dir>/speakers.tsv
-6. Verify engine isolation      ->  python -B tools/check_isolation.py
-7. Package release .zip         ->  package_release.py --game-dir <game_dir> --game-name <game> --dll <dll>
+6. Verify engine isolation (CI) ->  python -B tools/check_isolation.py
+7. Package release .zip         ->  dict_tool.py package --game-dir <game_dir> --game-name <game> --dll <dll>
 ```
 
 ---
 
-## 2. `tools/dict_tool.py` — All-in-One CLI & TUI
+## 2. `tools/dict_tool.py` — Unified CLI & TUI
 
-**Purpose:** Central utility for game binary recon, starter template creation, audio/archive indexing + ASR transcription + safe merge into `subtitles.tsv`, and dictionary cleanup/validation.
+**Interactive TUI:** Running `python tools/dict_tool.py` with no arguments (or `python tools/dict_tool.py tui`) opens a bilingual RU/EN terminal menu covering all 7 workflows (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). Locale is auto-detected from `RETROCC_LANG`, `LC_ALL`, `LANG`, or Windows UI language.
 
-**Interactive TUI:** Running `python tools/dict_tool.py` with no arguments (or `python tools/dict_tool.py tui`) launches an interactive RU/EN terminal menu (auto-detected from `RETROCC_LANG`, `LC_ALL`, `LANG`, or Windows UI language).
+### Subcommands Overview
 
-**Inputs & Outputs:**
-- `probe <target>`: reads `.exe` / game folder PE headers and scans archives/movies → prints console report.
-- `init <out_dir>`: creates starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, `docs.tsv` (skips existing files).
-- `build <audio_src> <out_dir>`: reads audio folder or ZIP-based archive (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, or any `PK\x03\x04` file) containing `.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc` → creates/merges `<out_dir>/subtitles.tsv` (backing up previous file to `subtitles.tsv.bak`), updates `<out_dir>/speakers.tsv`, and runs `validate_tsv`.
-- `check <dir> [--fix]`: reads `<dir>/subtitles.tsv` (and `<dir>/speakers.tsv`, `ui.tsv`, `docs.tsv` when `--fix` is set) → validates and optionally strips UTF-8 BOM, normalizes line endings to LF, removes blank lines, and trims trailing spaces.
-
-### Subcommands & Key Flags
-
-| Subcommand | Arguments / Flags | Description |
+| Subcommand | Arguments / Key Flags | Description |
 | --- | --- | --- |
 | `probe` | `<target>` | Inspect `.exe` or game folder: architecture (`x86`/`x64`), static & delay-load imports, sibling `.dll`s, proxy candidates (note: use `version`/`winmm`/`dinput8` without `_dll` in `CMakeLists.txt` `PROXY`), render/audio APIs, 40+ archive hints, and movies. |
-| `init` | `<out_dir>` | Create starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, and `docs.tsv`. |
-| `build` | `<audio_src> <out_dir>` | Scan audio files, compute decoded PCM `crc32_u8` + 64-bit `fingerprint`, run ASR, and merge with existing `subtitles.tsv` without overwriting manual translations. |
+| `init` | `<out_dir>` | Create starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, and `docs.tsv` (skips existing files). |
+| `build` | `<audio_src> <out_dir>` | Scan audio folder or ZIP-based archive (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, or `PK\x03\x04`), compute PCM `crc32_u8` + 64-bit `fingerprint`, run ASR, merge safely into `subtitles.tsv` (backing up to `subtitles.tsv.bak`), update `speakers.tsv`, and validate. |
 | | `--model <name>` | Built-in Whisper model or HTTP API `model` field (`tiny`/`base`/`small`/`medium`/`large-v3`; default: `base`). |
 | | `--lang <code>` | Spoken audio language code (default: `en`). |
 | | `--speaker <id>` | Override inferred `speaker_id` (default: first subfolder name, or `NPC`). |
 | | `--asr <spec>` | ASR backend selector: empty (built-in Whisper), `none`/`off`/`no`, `http(s)://...`, batch CLI with `{dir}`, or single-file CLI with `{wav}`. |
-| | `--device <dev>` | Whisper compute device: `auto` (default: CUDA `float16` → `int8_float16` → CPU `int8`), `cuda`, or `cpu`. |
+| | `--device <dev>` | Whisper compute device: `auto` (CUDA `float16` → `int8_float16` → CPU `int8`), `cuda`, or `cpu`. |
 | | `--batch-size <n>` | Whisper batch size (`> 1` enables `BatchedInferencePipeline`; default: `1`). |
 | | `--prompt <text>` | Optional `initial_prompt` (character names, lore terms) for Whisper or HTTP ASR. |
 | | `--min-speech-sec <f>` | Clips shorter than this duration (seconds) are tagged as `CC` / `[SFX]` (default: `0.45`). |
 | | `--retranscribe` | Re-run ASR even for rows that already have non-placeholder text in `subtitles.tsv`. |
-| `check` | `<dir> [--fix]` | Validate `<dir>/subtitles.tsv` (and `speakers.tsv` if present). `--fix` strips BOM, normalizes LF, removes blank lines, and trims trailing spaces across TSV files in `<dir>`. |
+| `align` | `<srt_or_dir> [...]` | Shift, normalize (CPS / `subtitles.tsv`), and VAD-snap `.srt` cutscene cues (see [Section 4](#4-cutscene-srt-alignment-dict_toolpy-align)). |
+| `fingerprint` | `<src> [--out <tsv>]` | Compute 64-bit Goertzel audio fingerprints (see [Section 5](#5-64-bit-audio-fingerprints-dict_toolpy-fingerprint)). |
+| `check` | `<dir_or_tsv> [--speakers <tsv>] [--fix]` | Validate `subtitles.tsv` (and `speakers.tsv`); `--fix` strips BOM, normalizes LF, removes blank lines, and trims trailing spaces (see [Section 6](#6-dictionary-validation-dict_toolpy-check)). |
+| `package` | `--game-dir <dir> --game-name <name> [...]` | Build a distributable release `.zip` (see [Section 7](#7-release-zip-packaging-dict_toolpy-package)). |
 | `tui` | *(none)* | Launch interactive terminal menu. |
 
 *(Hidden backward-compatible aliases for `build`: `--no-whisper`, `--asr-cmd`, `--asr-batch-cmd`, `--asr-url`.)*
@@ -76,15 +70,15 @@ All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and
 python tools/dict_tool.py probe "C:\Games\MyGame"
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\en" --asr none
 
-# 2. Validate and auto-fix BOM/CRLF/trailing spaces in a language directory
+# 2. Validate and auto-fix BOM/CRLF/blank lines/spaces in a language directory
 python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\en" --fix
 ```
 
 ---
 
-## 3. ASR Backends in `dict_tool.py` & Post-Processing
+## 3. ASR Backends (`dict_tool.py build`) & Post-Processing
 
-`dict_tool.py build` resamples every decoded clip to **16 kHz mono signed 16-bit PCM** (using PyAV → NumPy → stdlib linear fallback) and feeds it to any of four backends via `--asr`:
+`dict_tool.py build` resamples every decoded clip (`.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc`) to **16 kHz mono signed 16-bit PCM** (PyAV → NumPy → stdlib linear fallback) and feeds it to any of four backends via `--asr`:
 
 | Mode | `--asr` Value | How It Works |
 | --- | --- | --- |
@@ -117,13 +111,11 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --asr "ht
 
 ---
 
-## 4. `tools/align_srt.py` — Cutscene `.srt` Timing & VAD Snap
+## 4. Cutscene `.srt` Alignment (`dict_tool.py align`)
 
 **Purpose:** Shifts, normalizes reading duration (by `subtitles.tsv` lookup or CPS), removes cue overlaps, and optionally snaps cue starts to speech onsets detected via energy VAD.
 
 **Dependencies:** Python stdlib only for `.srt` / `.wav`; requires `ffmpeg` on `PATH` when `--media` points to non-WAV containers (`.bik`, `.mp4`, `.avi`, `.ogg`, `.wmv`).
-
-**Inputs & Outputs:** Reads one `.srt` file or recursively scans a directory of `.srt` files; rewrites them in place (unless `--dry-run` is passed).
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -141,53 +133,50 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --asr "ht
 
 ```powershell
 # Preview VAD snapping and CPS normalization against cutscene videos
-python tools/align_srt.py "<game_dir>\retrocc\lang\en\movies" --media "<game_dir>\movies" --cps 16 --dry-run
+python tools/dict_tool.py align "<game_dir>\retrocc\lang\en\movies" --media "<game_dir>\movies" --cps 16 --dry-run
 
 # Shift a single .srt file by +350 ms and apply changes
-python tools/align_srt.py "<game_dir>\retrocc\lang\en\movies\intro.srt" --offset-ms 350
+python tools/dict_tool.py align "<game_dir>\retrocc\lang\en\movies\intro.srt" --offset-ms 350
 ```
 
 ---
 
-## 5. `tools/fingerprint_audio.py` — 64-Bit Audio Fingerprints
+## 5. 64-Bit Audio Fingerprints (`dict_tool.py fingerprint`)
 
-**Purpose:** Computes RetroCC's 64-bit perceptual Goertzel audio fingerprint (matching `src/core/subs/fingerprint.cpp` bit-for-bit on raw PCM) so lines still match when game re-releases resample or re-encode audio. Note that `dict_tool.py build` already fills column 9 (`fingerprint`) automatically; use `fingerprint_audio.py` when adding a sidecar `fingerprints.tsv` to legacy 8-column dictionaries (such as `scripts/thief_gold/index_snd_crf.py` output).
+**Purpose:** Computes RetroCC's 64-bit perceptual Goertzel audio fingerprint (matching `src/core/subs/fingerprint.cpp` bit-for-bit on raw PCM) so lines still match when game re-releases resample or re-encode audio. Note that `dict_tool.py build` already fills column 9 (`fingerprint`) automatically; use `dict_tool.py fingerprint` when adding a sidecar `fingerprints.tsv` to legacy 8-column dictionaries.
 
 **Dependencies:** Native `.wav` uses stdlib `wave`; `.ogg`, `.mp3`, `.flac` require `av` (PyAV).
-
-**Inputs & Outputs:** Accepts a single audio file, a directory, or a `.crf`/`.zip` archive. Prints `<stem>\t<hex64>` to stdout, or writes a 2-column `fingerprints.tsv` (`sfx_define\tfingerprint`) when `--out` is set.
 
 ### Examples
 
 ```powershell
 # Generate a sidecar fingerprints.tsv from a folder or .crf archive
-python tools/fingerprint_audio.py "C:\Games\Thief Gold\RES\snd.crf" --out "<game_dir>\retrocc\lang\en\fingerprints.tsv"
+python tools/dict_tool.py fingerprint "C:\Games\MyGame\snd.crf" --out "<game_dir>\retrocc\lang\en\fingerprints.tsv"
 
 # Inspect a single WAV file
-python tools/fingerprint_audio.py "D:\Sounds\intro.wav"
+python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 ```
 
 ---
 
-## 6. `tools/validate_tsv.py` — Dictionary Validator
+## 6. Dictionary Validation (`dict_tool.py check`)
 
-**Purpose:** Strict pre-release validator for `subtitles.tsv`. Checks UTF-8 encoding, 8 or 9 tab columns, valid/unique 8-hex `crc32_u8` (or `-`/`0` when `sfx_id`/`sfx_define` is set), unique `sfx_define`, non-empty `speaker` (and membership in `speakers.tsv` when `--speakers` is given), `duration_sec > 0`, integer `priority`, non-empty column 8 (`text_ru`), and valid 16-hex `fingerprint` when column 9 is present.
+**Purpose:** Strict pre-release validator for `subtitles.tsv` (accepts either a language directory `<dir>` or a direct path to `subtitles.tsv`). Checks UTF-8 encoding, 8 or 9 tab columns, valid/unique 8-hex `crc32_u8` (or `-`/`0` when `sfx_id`/`sfx_define` is set), unique `sfx_define`, non-empty `speaker` (and membership in `speakers.tsv`), `duration_sec > 0`, integer `priority`, non-empty column 8 (`text_ru`), and valid 16-hex `fingerprint` when column 9 is present. Passing `--fix` strips UTF-8 BOM, normalizes LF, removes blank lines, and trims trailing spaces.
 
 **Dependencies:** Python stdlib only.
 
-### Example
+### Examples
 
 ```powershell
-python tools/validate_tsv.py "<game_dir>\retrocc\lang\en\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\en\speakers.tsv"
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\en" --fix
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\en\speakers.tsv"
 ```
 
 ---
 
-## 7. `tools/package_release.py` — Release `.zip` Packager
+## 7. Release `.zip` Packaging (`dict_tool.py package`)
 
 **Purpose:** Builds a distributable `.zip` containing the proxy DLL, all files under `<game_dir>/retrocc/` (excluding `*.log`), plus `README.md`, `CHANGELOG.md`, and `VERSION` under `retrocc/`.
-
-**Dependencies:** Python stdlib only.
 
 **Output filename:**
 - `<out_dir>/<game>-v<pack>_RetroCC-v<engine>.zip` if `--pack-version` or `<game_dir>/retrocc/PACK_VERSION` is present;
@@ -205,18 +194,16 @@ python tools/validate_tsv.py "<game_dir>\retrocc\lang\en\subtitles.tsv" --speake
 ### Example
 
 ```powershell
-python tools/package_release.py --game-dir "C:\Games\MyGame" --game-name my_game --dll build_x86\version.dll --pack-version 1.0.0
+python tools/dict_tool.py package --game-dir "C:\Games\MyGame" --game-name my_game --dll build_x86\version.dll --pack-version 1.0.0
 ```
 
 ---
 
 ## 8. `tools/check_isolation.py` — Layer Isolation Audit
 
-**Purpose:** CI/developer guard that scans `src/core/` (`.hpp`, `.h`, `.cpp`) for forbidden game-specific tokens (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) and scans `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`) for cross-game references.
+**Purpose:** Standalone developer/CI guard that scans `src/core/` (`.hpp`, `.h`, `.cpp`) for forbidden game-specific tokens (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) and scans `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`) for cross-game references.
 
 **Dependencies:** Python stdlib only.
-
-### Example
 
 ```powershell
 python -B tools/check_isolation.py
@@ -224,22 +211,18 @@ python -B tools/check_isolation.py
 
 ---
 
-## 9. Helper Modules (`tools/lib/`)
+## 9. Internal Modules (`tools/lib/`)
 
-Internal modules imported by `tools/dict_tool.py` (not intended as standalone CLIs):
-- **`tools/lib/pe_probe.py`** — parses Windows PE32/PE32+ headers (static & delay-load import tables + sibling `.dll`s), identifies proxy DLLs (`version.dll`, `winmm.dll`, `dinput8.dll`), render/audio APIs, and matches 40+ game archive extensions (`.pak`, `.wad`, `.crf`, `.pk3`, `.bsa`, `.fsb`, `.bnk`, etc.) with unpacker hints.
-- **`tools/lib/tui.py`** — bilingual (RU/EN) arrow-key interactive console menu and progress bar used by `dict_tool.py` when run with no arguments or `tui`.
+Modular helpers imported by `tools/dict_tool.py`:
+- **`tools/lib/pe_probe.py`** — Windows PE32/PE32+ import scanner + 40+ archive format hints (`probe`).
+- **`tools/lib/audio_fp.py`** — 64-bit Goertzel audio fingerprinting & decoding (`fingerprint`, `build`).
+- **`tools/lib/tsv_validate.py`** — strict `subtitles.tsv` + `speakers.tsv` validator (`check`, `build`).
+- **`tools/lib/srt_align.py`** — `.srt` shifting, CPS/TSV normalization, and energy VAD snapping (`align`).
+- **`tools/lib/packager.py`** — release `.zip` archive builder (`package`).
+- **`tools/lib/tui.py`** — bilingual (RU/EN) interactive console menu and progress bar (`tui`).
 
 ---
 
 ## 10. Game-Specific Offline Scripts (`scripts/<game>/`)
 
-Per repository architecture rules, game-specific offline extraction and transcription scripts are kept under `scripts/<game>/` instead of mixing them into C++ profiles (`games/<game>/`) or generic `tools/`.
-
-Currently present:
-- **`scripts/thief_gold/index_snd_crf.py`** (`--snd-crf <path> --out-dir <path>`, stdlib only) — decodes Dark Engine's IMA ADPCM WAVs inside `RES/snd.crf` (which standard `wave` cannot decode directly), maps Thief Gold's 40+ voice folders (`garrett`, `guard1`, `hammer1`, `haunts`, …) to predefined speaker labels, hex colors, and priorities, and writes `speakers.tsv` + `subtitles.tsv`.
-- **`scripts/thief_gold/transcribe_thief.py`** (`--game-dir <path> --model large-v3 [--only-movies | --only-snd]`, requires `av`, `numpy`, `faster-whisper`) — transcribes `RES/snd.crf` speech lines and `MOVIES/*.AVI` cutscenes with a Thief-specific `initial_prompt`, maps creature/SFX folders to `[CC]` labels, and filters Whisper hallucinations.
-
-**When to use `scripts/<game>/` vs `tools/`:**
-- Start with **`tools/dict_tool.py`** for all new games (it handles standard WAV/OGG/MP3/FLAC/ZIP/CRF/PK3 and any ASR backend).
-- Add a script under **`scripts/<game>/`** only when a game uses a proprietary archive/codec (such as IMA ADPCM in `snd.crf`), bespoke folder-to-speaker tables, or custom cutscene batch extraction that does not belong in generic `tools/`.
+Game-specific offline extraction and transcription scripts (for proprietary codecs or bespoke folder-to-speaker mappings) belong under `scripts/<game>/` rather than mixing into C++ profiles (`games/<game>/`) or generic `tools/`. Start with `tools/dict_tool.py` for all standard games; only add a script under `scripts/<game>/` when a game requires a custom codec or archive unpacker.

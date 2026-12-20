@@ -1,13 +1,13 @@
-#!/usr/bin/env python3
 """Generate RetroCC 64-bit perceptual audio fingerprints for WAV/OGG/MP3/CRF files.
 
-Matches core/src/fingerprint.cpp bit-for-bit on raw PCM.
+Matches src/core/subs/fingerprint.cpp bit-for-bit on raw PCM.
 Supports WAV natively (stdlib wave) and OGG/MP3/FLAC/etc. via PyAV (`av`) if installed.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import math
 import struct
 import sys
@@ -143,7 +143,6 @@ def compute_audio_fingerprint(pcm: bytes, sample_rate: int, channels: int, bits_
 
 def decode_audio_bytes(raw: bytes, ext: str) -> tuple[bytes, int, int, int] | None:
     if ext.lower() == ".wav":
-        import io
         try:
             with wave.open(io.BytesIO(raw), "rb") as w:
                 ch = w.getnchannels()
@@ -156,7 +155,7 @@ def decode_audio_bytes(raw: bytes, ext: str) -> tuple[bytes, int, int, int] | No
             pass
     try:
         import av  # type: ignore
-        import io
+
         container = av.open(io.BytesIO(raw))
         stream = next((s for s in container.streams if s.type == "audio"), None)
         if stream is None:
@@ -172,15 +171,13 @@ def decode_audio_bytes(raw: bytes, ext: str) -> tuple[bytes, int, int, int] | No
         return None
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Compute RetroCC 64-bit audio fingerprints")
-    ap.add_argument("input", type=Path, help="Audio file, directory, or .crf/.zip archive")
-    ap.add_argument("--out", type=Path, default=None, help="Optional output fingerprints.tsv path")
-    args = ap.parse_args()
+def cmd_fingerprint(args: argparse.Namespace) -> int:
+    src = Path(args.input)
+    out = Path(args.out) if args.out else None
 
     entries: list[tuple[str, int]] = []
-    if args.input.is_file() and args.input.suffix.lower() in (".crf", ".zip"):
-        with zipfile.ZipFile(args.input) as z:
+    if src.is_file() and src.suffix.lower() in (".crf", ".zip"):
+        with zipfile.ZipFile(src) as z:
             for name in sorted(z.namelist()):
                 p = Path(name)
                 if p.suffix.lower() in (".wav", ".ogg", ".mp3", ".flac"):
@@ -189,38 +186,35 @@ def main() -> int:
                         fp = compute_audio_fingerprint(*dec)
                         if fp:
                             entries.append((str(p.with_suffix("")).replace("\\", "/"), fp))
-    elif args.input.is_dir():
-        for p in sorted(args.input.rglob("*")):
+    elif src.is_dir():
+        for p in sorted(src.rglob("*")):
             if p.is_file() and p.suffix.lower() in (".wav", ".ogg", ".mp3", ".flac"):
                 dec = decode_audio_bytes(p.read_bytes(), p.suffix)
                 if dec:
                     fp = compute_audio_fingerprint(*dec)
                     if fp:
-                        rel = p.relative_to(args.input).with_suffix("")
+                        rel = p.relative_to(src).with_suffix("")
                         entries.append((str(rel).replace("\\", "/"), fp))
-    elif args.input.is_file():
-        dec = decode_audio_bytes(args.input.read_bytes(), args.input.suffix)
+    elif src.is_file():
+        dec = decode_audio_bytes(src.read_bytes(), src.suffix)
         if not dec:
-            print(f"ERROR: Cannot decode {args.input}", file=sys.stderr)
+            print(f"ERROR: Cannot decode {src}", file=sys.stderr)
             return 1
         fp = compute_audio_fingerprint(*dec)
-        print(f"{args.input.stem}\t{fp:016x}")
+        print(f"{src.stem}\t{fp:016x}")
         return 0
     else:
-        print(f"ERROR: Not found: {args.input}", file=sys.stderr)
+        print(f"ERROR: Not found: {src}", file=sys.stderr)
         return 1
 
-    if args.out:
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
         lines = ["sfx_define\tfingerprint"] + [f"{k}\t{fp:016x}" for k, fp in entries]
-        args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"Wrote {len(entries)} fingerprints to {args.out}")
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"Wrote {len(entries)} fingerprints to {out}")
     else:
         for k, fp in entries[:20]:
             print(f"{k}\t{fp:016x}")
         if len(entries) > 20:
             print(f"... ({len(entries)} total)")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

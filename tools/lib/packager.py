@@ -1,7 +1,9 @@
-#!/usr/bin/env python3
 """Package a distributable RetroCC release zip for a game directory."""
 
+from __future__ import annotations
+
 import argparse
+import sys
 import zipfile
 from pathlib import Path
 
@@ -20,7 +22,7 @@ def resolve_dll(repo_dir: Path, game_name: str, dll_arg: Path | None) -> Path:
             candidate = bdir / dll_name
             if candidate.exists():
                 return candidate
-    return repo_dir / f"build_x64_{game_name}" / "version.dll"
+    return repo_dir / "build_x64" / "version.dll"
 
 
 def resolve_pack_version(game_dir: Path, pack_version_arg: str | None) -> str | None:
@@ -79,13 +81,14 @@ def package(
     return zip_path
 
 
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Package RetroCC release zip")
-    ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
-    ap.add_argument("--game-dir", type=Path, required=True)
-    ap.add_argument("--game-name", type=str, required=True)
-    ap.add_argument("--dll", type=Path, default=None, help="Path to built proxy DLL (e.g. build_x86/winmm.dll)")
-    ap.add_argument("--pack-version", type=str, default=None, help="Override subtitle pack version (default: retrocc/PACK_VERSION)")
-    ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent.parent / "dist")
-    args = ap.parse_args()
-    package(args.repo, args.game_dir, args.game_name, args.out_dir, args.dll, args.pack_version)
+def cmd_package(args: argparse.Namespace) -> int:
+    repo = Path(args.repo)
+    game_dir = Path(args.game_dir)
+    out_dir = Path(args.out_dir)
+    dll = Path(args.dll) if args.dll else None
+    try:
+        package(repo, game_dir, args.game_name, out_dir, dll, args.pack_version)
+        return 0
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1

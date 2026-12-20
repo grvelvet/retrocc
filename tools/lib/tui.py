@@ -38,11 +38,14 @@ def tui_clear(vt: bool) -> None:
 TUI_STRINGS: dict[str, dict[str, str]] = {
     "ru": {
         "title": "RetroCC Dictionary Tool",
-        "main_menu": "Главное меню (стрелки или 1-5)",
+        "main_menu": "Главное меню (стрелки или 1-8)",
         "m_probe": "Разведка игры (probe)",
         "m_build": "Собрать / обновить словарь (build)",
+        "m_align": "Выровнять тайминги .srt роликов (align)",
+        "m_fp": "Сгенерировать аудио-отпечатки (fingerprint)",
         "m_check": "Проверить / починить словарь (check)",
         "m_init": "Создать шаблон словаря (init)",
+        "m_pkg": "Упаковать релизный .zip (package)",
         "m_exit": "Выход",
         "bye": "Выход.",
         "empty_err": "  Значение не может быть пустым (Ctrl+C — отмена).",
@@ -80,14 +83,29 @@ TUI_STRINGS: dict[str, dict[str, str]] = {
         "chk_fix": "Проверить и починить (--fix: BOM/CRLF/пробелы)",
         "init_sub": "Создание шаблона словаря",
         "init_in": "Целевая папка (например, ...\\retrocc\\lang\\ru)",
+        "align_sub": "Выравнивание таймингов .srt роликов",
+        "align_in": "Файл .srt или папка с .srt",
+        "align_media": "Папка/файл видео для VAD-привязки (Enter = пропустить)",
+        "align_off": "Сдвиг в мс (например, 0, 350, -200)",
+        "fp_sub": "Генерация 64-битных аудио-отпечатков",
+        "fp_in": "Аудиофайл, папка или .crf/.zip архив",
+        "fp_out": "Выходной fingerprints.tsv (Enter = вывод в консоль)",
+        "pkg_sub": "Упаковка релизного .zip архива",
+        "pkg_game_dir": "Папка игры (содержащая retrocc/)",
+        "pkg_name": "Имя профиля/пака (например, my_game)",
+        "pkg_dll": "Путь к прокси-DLL (Enter = автопоиск)",
+        "pkg_ver": "Версия пака (Enter = из PACK_VERSION)",
     },
     "en": {
         "title": "RetroCC Dictionary Tool",
-        "main_menu": "Main Menu (arrows or 1-5)",
+        "main_menu": "Main Menu (arrows or 1-8)",
         "m_probe": "Inspect game (probe)",
         "m_build": "Build / update dictionary (build)",
+        "m_align": "Align cutscene .srt timings (align)",
+        "m_fp": "Compute audio fingerprints (fingerprint)",
         "m_check": "Validate / fix dictionary (check)",
         "m_init": "Create starter template (init)",
+        "m_pkg": "Package release .zip (package)",
         "m_exit": "Exit",
         "bye": "Bye.",
         "empty_err": "  Value cannot be empty (Ctrl+C to cancel).",
@@ -125,6 +143,18 @@ TUI_STRINGS: dict[str, dict[str, str]] = {
         "chk_fix": "Validate and fix (--fix: BOM/CRLF/spaces)",
         "init_sub": "Create starter template",
         "init_in": "Target folder (e.g. ...\\retrocc\\lang\\en)",
+        "align_sub": "Align cutscene .srt timings",
+        "align_in": ".srt file or directory with .srt files",
+        "align_media": "Video/audio folder or file for VAD snap (Enter = skip)",
+        "align_off": "Constant offset in ms (e.g. 0, 350, -200)",
+        "fp_sub": "Compute 64-bit audio fingerprints",
+        "fp_in": "Audio file, directory, or .crf/.zip archive",
+        "fp_out": "Output fingerprints.tsv path (Enter = print to stdout)",
+        "pkg_sub": "Package release .zip archive",
+        "pkg_game_dir": "Game directory (containing retrocc/)",
+        "pkg_name": "Profile/package name (e.g. my_game)",
+        "pkg_dll": "Path to proxy DLL (Enter = auto-detect)",
+        "pkg_ver": "Pack version (Enter = from PACK_VERSION)",
     },
 }
 
@@ -263,16 +293,23 @@ def run_tui(
     on_build: Callable[[argparse.Namespace, Callable[[int, int, int, int, str], None] | None], int],
     on_check: Callable[[argparse.Namespace], int],
     on_init: Callable[[argparse.Namespace], int],
+    on_align: Callable[[argparse.Namespace], int],
+    on_fingerprint: Callable[[argparse.Namespace], int],
+    on_package: Callable[[argparse.Namespace], int],
     on_resolve_asr: Callable[[argparse.Namespace], None],
+    repo_root: Path,
     error_cls: type[Exception],
 ) -> int:
     vt = enable_vt_mode()
     lang = detect_ui_lang()
     s = TUI_STRINGS[lang]
-    menu_items = [s["m_probe"], s["m_build"], s["m_check"], s["m_init"], s["m_exit"]]
+    menu_items = [
+        s["m_probe"], s["m_build"], s["m_align"], s["m_fp"],
+        s["m_check"], s["m_init"], s["m_pkg"], s["m_exit"],
+    ]
     while True:
         choice = tui_select(vt, lang, s["main_menu"], menu_items, allow_esc=False)
-        if choice is None or choice == 4:
+        if choice is None or choice == 7:
             print(f"\n{s['bye']}")
             return 0
         try:
@@ -329,18 +366,54 @@ def run_tui(
                 on_build(ns, make_tui_progress(lang))
                 print()
             elif choice == 2:
+                tui_header(vt, lang, s["align_sub"])
+                target = tui_prompt(lang, s["align_in"], required=True)
+                media = tui_prompt(lang, s["align_media"], "") or ""
+                off_s = tui_prompt(lang, s["align_off"], "0") or "0"
+                try:
+                    off_ms = int(off_s)
+                except ValueError:
+                    off_ms = 0
+                if target:
+                    print()
+                    on_align(argparse.Namespace(
+                        target=Path(target), offset_ms=off_ms, min_ms=1200, max_ms=12000,
+                        cps=16.0, gap_ms=60, tsv=None, media=Path(media) if media else None,
+                        snap_window_ms=2500, dry_run=False,
+                    ))
+            elif choice == 3:
+                tui_header(vt, lang, s["fp_sub"])
+                inp = tui_prompt(lang, s["fp_in"], required=True)
+                out_p = tui_prompt(lang, s["fp_out"], "") or ""
+                if inp:
+                    print()
+                    on_fingerprint(argparse.Namespace(input=Path(inp), out=Path(out_p) if out_p else None))
+            elif choice == 4:
                 tui_header(vt, lang, s["chk_sub"])
                 d = tui_prompt(lang, s["chk_in"], required=True)
                 fix_idx = tui_select(vt, lang, s["chk_mode"], [s["chk_only"], s["chk_fix"]])
                 if d and fix_idx is not None:
                     print()
-                    on_check(argparse.Namespace(dir=d, fix=(fix_idx == 1)))
-            elif choice == 3:
+                    on_check(argparse.Namespace(dir=d, speakers=None, fix=(fix_idx == 1)))
+            elif choice == 5:
                 tui_header(vt, lang, s["init_sub"])
                 d = tui_prompt(lang, s["init_in"], required=True)
                 if d:
                     print()
                     on_init(argparse.Namespace(out_dir=d))
+            elif choice == 6:
+                tui_header(vt, lang, s["pkg_sub"])
+                gdir = tui_prompt(lang, s["pkg_game_dir"], required=True)
+                gname = tui_prompt(lang, s["pkg_name"], required=True)
+                dll = tui_prompt(lang, s["pkg_dll"], "") or ""
+                pver = tui_prompt(lang, s["pkg_ver"], "") or ""
+                if gdir and gname:
+                    print()
+                    on_package(argparse.Namespace(
+                        repo=repo_root, game_dir=Path(gdir), game_name=gname,
+                        dll=Path(dll) if dll else None, pack_version=pver or None,
+                        out_dir=repo_root / "dist",
+                    ))
         except error_cls as exc:
             print(f"\nERROR: {exc}")
         except KeyboardInterrupt:

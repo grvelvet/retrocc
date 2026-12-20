@@ -224,7 +224,7 @@ Inspect `<game_dir>/retrocc.log`:
 
 ## 7. Subtitle and SFX Pack Quality Checklist (Pre-Release)
 
-1. **Validation:** `python tools/validate_tsv.py "<lang>/subtitles.tsv" --speakers "<lang>/speakers.tsv"` passes with `0 error(s)`.
+1. **Validation:** `python tools/dict_tool.py check "<lang>/subtitles.tsv" --speakers "<lang>/speakers.tsv"` passes with `0 error(s)`.
 2. **Clean queue:** non-verbal grunts/coughs, player footsteps, weapon swings, and `*lp` ambient loops are excluded or moved to low-priority `CC`.
 3. **Clarity:** `[CC]` cues use concise 2–3 word actions (`[Door creaks]`), off-screen speakers map to `speakers.tsv`, and lines fit cleanly without overlapping HUD elements.
 4. **Timings & priorities:** story/bosses `8–10`, NPCs `5–7`, announcer/ambient `3–4`, enemy barks `2`, `[CC]` `1` (long SFX capped around `2.5–3.0 s`), `max_distance` tuned, `.srt` synced, and `Alt+Tab` / resolution changes verified.
@@ -233,14 +233,14 @@ Inspect `<game_dir>/retrocc.log`:
 
 ## 8. Modding & Build Tools (`tools/`)
 
-Full CLI flags, ASR backend options, examples, and game-specific `scripts/<game>/` notes are documented in **[TOOLS.md](TOOLS.md)**:
+All modder commands live in a single CLI/TUI entry point (`tools/dict_tool.py`) with full flags and examples in **[TOOLS.md](TOOLS.md)**:
 
-- **[`tools/dict_tool.py`](TOOLS.md#2-toolsdict_toolpy--all-in-one-cli--tui)** — all-in-one CLI/TUI (`probe`, `init`, `build` with [Whisper / external CLI / HTTP ASR](TOOLS.md#3-asr-backends-in-dict_toolpy--post-processing), and `check <dir> --fix`).
-- **[`tools/align_srt.py`](TOOLS.md#4-toolsalign_srtpy--cutscene-srt-timing--vad-snap)** — `.srt` timing shift, CPS/TSV duration normalization, and VAD speech-onset snapping.
-- **[`tools/fingerprint_audio.py`](TOOLS.md#5-toolsfingerprint_audiopy--64-bit-audio-fingerprints)** — 64-bit perceptual audio fingerprint generator (`WAV`/`OGG`/`MP3`/`FLAC`/`.crf`/`.zip`).
-- **[`tools/validate_tsv.py`](TOOLS.md#6-toolsvalidate_tsvpy--dictionary-validator)** — pre-release `subtitles.tsv` + `speakers.tsv` validator.
-- **[`tools/package_release.py`](TOOLS.md#7-toolspackage_releasepy--release-zip-packager)** — packages release `.zip` archives into `dist/`.
-- **[`tools/check_isolation.py`](TOOLS.md#8-toolscheck_isolationpy--layer-isolation-audit)** — verifies zero cross-game leakage between `src/core/` and `games/`.
+- **[`dict_tool.py probe` / `init` / `build`](TOOLS.md#2-toolsdict_toolpy--unified-cli--tui)** — `.exe` recon, starter TSVs, audio/archive indexing + [Whisper / external CLI / HTTP ASR](TOOLS.md#3-asr-backends-dict_toolpy-build--post-processing), and interactive TUI.
+- **[`dict_tool.py align`](TOOLS.md#4-cutscene-srt-alignment-dict_toolpy-align)** — `.srt` timing shift, CPS/TSV duration normalization, and VAD speech-onset snapping.
+- **[`dict_tool.py fingerprint`](TOOLS.md#5-64-bit-audio-fingerprints-dict_toolpy-fingerprint)** — 64-bit perceptual audio fingerprint generator (`WAV`/`OGG`/`MP3`/`FLAC`/`.crf`/`.zip`).
+- **[`dict_tool.py check`](TOOLS.md#6-dictionary-validation-dict_toolpy-check)** — pre-release `subtitles.tsv` + `speakers.tsv` validator and `--fix` cleaner.
+- **[`dict_tool.py package`](TOOLS.md#7-release-zip-packaging-dict_toolpy-package)** — packages release `.zip` archives into `dist/`.
+- **[`tools/check_isolation.py`](TOOLS.md#8-toolscheck_isolationpy--layer-isolation-audit)** — standalone developer/CI check for zero cross-game leakage between `src/core/` and `games/`.
 
 ---
 

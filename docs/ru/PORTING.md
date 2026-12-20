@@ -224,7 +224,7 @@ crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerp
 
 ## 7. Чеклист качества пакета субтитров и SFX (перед релизом)
 
-1. **Валидация:** `python tools/validate_tsv.py "<lang>/subtitles.tsv" --speakers "<lang>/speakers.tsv"` завершается с `0 error(s)`.
+1. **Валидация:** `python tools/dict_tool.py check "<lang>/subtitles.tsv" --speakers "<lang>/speakers.tsv"` завершается с `0 error(s)`.
 2. **Чистота очереди:** невербальные вздохи/кашель, шаги игрока, взмахи оружием и зацикленный эмбиент (`*lp`) исключены или вынесены в низкоприоритетный `CC`.
 3. **Читаемость:** `[CC]`-подсказки выдержаны в едином стиле на 2–3 слова (`[Скрип двери]`), закадровые голоса привязаны к `speakers.tsv`, строки не перекрывают HUD.
 4. **Тайминги и приоритеты:** сюжет/боссы `8–10`, NPC `5–7`, диктор/эмбиент `3–4`, враги `2`, `[CC]` `1` (длинные SFX обрезаны до `2.5–3.0 с`), `max_distance` настроен, `.srt` синхронизированы, `Alt+Tab` и смена разрешения проверены.
@@ -233,14 +233,14 @@ crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerp
 
 ## 8. Инструменты для моддеров и сборки (`tools/`)
 
-Полные таблицы флагов, настройка нейросетей (ASR), примеры команд и описание `scripts/<game>/` вынесены в **[TOOLS.md](TOOLS.md)**:
+Все команды моддера объединены в едином CLI/TUI (`tools/dict_tool.py`); полные таблицы флагов и примеры см. в **[TOOLS.md](TOOLS.md)**:
 
-- **[`tools/dict_tool.py`](TOOLS.md#2-toolsdict_toolpy--универсальный-cli-и-tui)** — CLI/TUI-комбайн (`probe`, `init`, `build` с [Whisper / внешним CLI / HTTP ASR](TOOLS.md#3-подключение-нейросетей-asr-в-dict_toolpy-и-постобработка) и `check <dir> --fix`).
-- **[`tools/align_srt.py`](TOOLS.md#4-toolsalign_srtpy--тайминги-srt-и-vad-привязка)** — сдвиг таймингов `.srt`, нормализация CPS/TSV и VAD-привязка к речи.
-- **[`tools/fingerprint_audio.py`](TOOLS.md#5-toolsfingerprint_audiopy--64-битные-аудио-отпечатки)** — генератор 64-битных аудио-отпечатков (`WAV`/`OGG`/`MP3`/`FLAC`/`.crf`/`.zip`).
-- **[`tools/validate_tsv.py`](TOOLS.md#6-toolsvalidate_tsvpy--валидатор-словарей)** — предрелизный валидатор `subtitles.tsv` и `speakers.tsv`.
-- **[`tools/package_release.py`](TOOLS.md#7-toolspackage_releasepy--упаковка-релизного-zip)** — упаковка релизных `.zip`-архивов в `dist/`.
-- **[`tools/check_isolation.py`](TOOLS.md#8-toolscheck_isolationpy--проверка-изоляции-слоёв)** — проверка изоляции слоёв `src/core/` и `games/`.
+- **[`dict_tool.py probe` / `init` / `build`](TOOLS.md#2-toolsdict_toolpy--единый-cli-и-tui)** — разведка `.exe`, заготовки TSV, индексация аудио + [Whisper / внешний CLI / HTTP ASR](TOOLS.md#3-подключение-нейросетей-dict_toolpy-build-и-постобработка) и интерактивный TUI.
+- **[`dict_tool.py align`](TOOLS.md#4-выравнивание-srt-роликов-dict_toolpy-align)** — сдвиг таймингов `.srt`, нормализация CPS/TSV и VAD-привязка к речи.
+- **[`dict_tool.py fingerprint`](TOOLS.md#5-64-битные-аудио-отпечатки-dict_toolpy-fingerprint)** — генератор 64-битных аудио-отпечатков (`WAV`/`OGG`/`MP3`/`FLAC`/`.crf`/`.zip`).
+- **[`dict_tool.py check`](TOOLS.md#6-валидация-словарей-dict_toolpy-check)** — предрелизный валидатор `subtitles.tsv` и `speakers.tsv` + авточистка `--fix`.
+- **[`dict_tool.py package`](TOOLS.md#7-упаковка-релизного-zip-dict_toolpy-package)** — упаковка релизных `.zip`-архивов в `dist/`.
+- **[`tools/check_isolation.py`](TOOLS.md#8-toolscheck_isolationpy--проверка-изоляции-слоёв)** — отдельный CI-скрипт проверки изоляции слоёв `src/core/` и `games/`.
 
 ---
 

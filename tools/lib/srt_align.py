@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Align, normalize, and shift RetroCC .srt subtitle files.
 
 Supports:
@@ -20,7 +19,6 @@ import subprocess
 import tempfile
 import wave
 from dataclasses import dataclass
-
 
 TIME_RE = re.compile(
     r"^\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*$"
@@ -122,19 +120,8 @@ def extract_wav_16k(media_path: pathlib.Path, tmp_dir: pathlib.Path) -> pathlib.
         return None
     out_wav = tmp_dir / f"{media_path.stem}.wav"
     cmd = [
-        ffmpeg,
-        "-y",
-        "-loglevel",
-        "error",
-        "-i",
-        str(media_path),
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-sample_fmt",
-        "s16",
-        str(out_wav),
+        ffmpeg, "-y", "-loglevel", "error", "-i", str(media_path),
+        "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", str(out_wav),
     ]
     res = subprocess.run(cmd, capture_output=True)
     return out_wav if res.returncode == 0 and out_wav.exists() else None
@@ -157,9 +144,8 @@ def detect_speech_segments(wav_path: pathlib.Path, frame_ms: int = 20) -> list[t
             if count == 0:
                 break
             samples = struct.unpack(f"<{count * ch}h", raw[: count * 2 * ch])
-            step = ch
             acc = 0.0
-            for i in range(0, len(samples), step):
+            for i in range(0, len(samples), ch):
                 s = samples[i]
                 acc += s * s
             energies.append(math.sqrt(acc / count))
@@ -172,7 +158,6 @@ def detect_speech_segments(wav_path: pathlib.Path, frame_ms: int = 20) -> list[t
     threshold = max(noise_floor * 2.5, peak_e * 0.12, 120.0)
 
     active = [e >= threshold for e in energies]
-    # Bridge short pauses (< 250 ms) inside a spoken sentence.
     bridge = max(1, 250 // frame_ms)
     i = 0
     while i < len(active):
@@ -288,26 +273,17 @@ def find_media_for_srt(srt_path: pathlib.Path, media_root: pathlib.Path | None) 
     return None
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Align, shift, and normalize RetroCC .srt files.")
-    ap.add_argument("target", type=pathlib.Path, help=".srt file or directory containing .srt files")
-    ap.add_argument("--offset-ms", type=int, default=0, help="Constant shift in ms (e.g. 500 or -300)")
-    ap.add_argument("--min-ms", type=int, default=1200, help="Minimum cue duration in ms (default: 1200)")
-    ap.add_argument("--max-ms", type=int, default=12000, help="Maximum cue duration in ms (default: 12000)")
-    ap.add_argument("--cps", type=float, default=16.0, help="Reading speed in chars/sec (0 to disable, default: 16)")
-    ap.add_argument("--gap-ms", type=int, default=60, help="Minimum gap between cues in ms (default: 60)")
-    ap.add_argument("--tsv", type=pathlib.Path, default=None, help="Optional subtitles.tsv for duration lookup")
-    ap.add_argument("--media", type=pathlib.Path, default=None, help="Optional video/audio file or folder for VAD snap")
-    ap.add_argument("--snap-window-ms", type=int, default=2500, help="Max speech-onset snap distance in ms (default: 2500)")
-    ap.add_argument("--dry-run", action="store_true", help="Report changes without modifying files")
-    args = ap.parse_args()
+def cmd_align(args: argparse.Namespace) -> int:
+    target = pathlib.Path(args.target)
+    tsv = pathlib.Path(args.tsv) if args.tsv else None
+    media = pathlib.Path(args.media) if args.media else None
 
-    srt_files = [args.target] if args.target.is_file() else sorted(args.target.rglob("*.srt"))
+    srt_files = [target] if target.is_file() else sorted(target.rglob("*.srt"))
     if not srt_files:
-        print(f"No .srt files found at: {args.target}")
+        print(f"No .srt files found at: {target}")
         return 1
 
-    tsv_durations = load_tsv_durations(args.tsv) if args.tsv and args.tsv.exists() else {}
+    tsv_durations = load_tsv_durations(tsv) if tsv and tsv.exists() else {}
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = pathlib.Path(tmp)
@@ -318,7 +294,7 @@ def main() -> int:
                 continue
 
             segments: list[tuple[int, int]] = []
-            media_file = find_media_for_srt(srt_path, args.media)
+            media_file = find_media_for_srt(srt_path, media)
             if media_file is not None:
                 wav_path = extract_wav_16k(media_file, tmp_dir)
                 if wav_path is not None:
@@ -344,7 +320,3 @@ def main() -> int:
                 f"{len(aligned)} cues (snapped={snapped}, media={'yes' if media_file else 'no'})"
             )
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

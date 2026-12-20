@@ -1,6 +1,8 @@
 # RetroCC Changelog
 
 ## Unreleased
+- **Unified modding CLI/TUI (`tools/dict_tool.py` + `tools/lib/`):**
+  - Consolidated `align_srt.py`, `fingerprint_audio.py`, `validate_tsv.py`, and `package_release.py` into modular `tools/lib/{srt_align,audio_fp,tsv_validate,packager}.py` exposed as `dict_tool.py` subcommands (`align`, `fingerprint`, `check`, `package`) and TUI menu items, keeping `tools/check_isolation.py` as a standalone CI guard.
 - **Documentation overhaul (Diátaxis layout):**
   - Split `README.md` (EN) and `README.ru.md` (RU), moved built-in games list and player install/troubleshooting into `docs/{en,ru}/GAMES.md`, and moved full CMake build instructions into `docs/{en,ru}/PORTING.md`.
   - Added `docs/{en,ru}/QUICKSTART.md` (10-minute Zero-C++ tutorial) and `docs/{en,ru}/TOOLS.md` (complete CLI/TUI, ASR, `.srt`, fingerprinting, and `scripts/` reference).

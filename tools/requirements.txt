@@ -1,13 +1,10 @@
 # Python dependencies for RetroCC modding tools (Python 3.10+).
 #
 # Stdlib-only (no pip packages required):
-#   - tools/dict_tool.py (probe, init, check, tui, and build --asr none / --asr <url|cmd> on WAV)
-#   - tools/validate_tsv.py
+#   - tools/dict_tool.py (probe, init, check, package, tui, align on .srt/.wav,
+#                         fingerprint on .wav, build --asr none / --asr <url|cmd> on .wav)
 #   - tools/check_isolation.py
-#   - tools/package_release.py
-#   - tools/align_srt.py (optional external `ffmpeg` on PATH for --media on non-WAV files)
-#   - tools/fingerprint_audio.py (native WAV; install `av` below for OGG/MP3/FLAC)
-#   - scripts/thief_gold/index_snd_crf.py
+#   - Note: `dict_tool.py align --media` uses external `ffmpeg` on PATH for non-WAV video/audio.
 #
 # Optional: non-WAV audio decoding (OGG/MP3/FLAC/WMA/AVI) & fast resampling
 av>=12.0.0

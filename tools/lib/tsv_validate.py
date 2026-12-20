@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Validate RetroCC subtitles.tsv format, encoding, duplicates, and optional speakers.tsv."""
 
-import argparse
-import sys
+from __future__ import annotations
+
 from pathlib import Path
 
 
@@ -93,11 +92,3 @@ def validate(tsv_path: Path, speakers_path: Path | None = None) -> int:
 
     print(f"Checked {len(lines) - 1} rows in {tsv_path}: {errors} error(s)")
     return 1 if errors else 0
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Validate RetroCC subtitles.tsv")
-    ap.add_argument("subtitles", type=Path, help="Path to subtitles.tsv")
-    ap.add_argument("--speakers", type=Path, default=None, help="Optional speakers.tsv to validate speaker IDs")
-    args = ap.parse_args()
-    sys.exit(validate(args.subtitles, args.speakers))

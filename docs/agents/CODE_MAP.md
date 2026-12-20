@@ -36,13 +36,9 @@ RetroCC/
 ├── tests/
 │   └── core_tests.cpp               # CTest suite: Dictionary, SubtitleManager, SrtPlayer, DocManager, EventBus, ProfileHost shutdown, FallbackResolver, profile.ini/preset.ini, input_capture_logic
 └── tools/
-    ├── align_srt.py                 # Shifts, normalizes (CPS/TSV durations), and VAD-snaps .srt cue timings against media/WAV
-    ├── check_isolation.py           # Verifies zero game-specific leakage in core/ and cross-game isolation in games/
-    ├── dict_tool.py                 # All-in-one modder CLI/TUI: init, build (audio/archive + Whisper/ASR + merge), check (--fix), probe
-    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py`, `tui.py`)
-    ├── validate_tsv.py              # Validates subtitles.tsv (UTF-8, 8-9 cols, CRC/ID/define/fp, optional --speakers)
-    ├── fingerprint_audio.py         # Generates 64-bit audio fingerprints from WAV/OGG/MP3/CRF
-    ├── package_release.py           # Packages dist/RetroCC-v<ver>-<game>.zip (or <game>-v<pack>_RetroCC-v<engine>.zip if PACK_VERSION exists)
+    ├── dict_tool.py                 # Unified modder CLI/TUI: probe, init, build (audio/archive + Whisper/ASR + merge), align, fingerprint, check (--fix), package, tui
+    ├── check_isolation.py           # Standalone CI guard: verifies zero game-specific leakage in core/ and cross-game isolation in games/
+    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py`, `audio_fp.py`, `tsv_validate.py`, `srt_align.py`, `packager.py`, `tui.py`)
     └── requirements.txt             # Optional Python dependencies (av, numpy, faster-whisper)
 ```
 
@@ -98,7 +94,7 @@ Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_nam
 - `AudioEvent::Kind::Stop` (when `clear_on_audio_stop = 1`): clamps matching `source_id` entry's `expires` to `now + kFadeOutMs`.
 
 ### Runtime Files (`<game_dir>/retrocc/`)
-- `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/package_release.py` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
+- `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/dict_tool.py package` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
 - `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
 - `config.ini` — auto-created on first run; logs go to `<game_dir>/retrocc.log`.
 - `lang/<lang>/subtitles.tsv` — UTF-8, **header on line 1 (always skipped)**, 8–9 tab columns:
@@ -126,14 +122,14 @@ Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_nam
    ```
 4. **Discover & Validate Subtitles:**
    - Use `F8` (`Audio Log` / `Log Unmatched Audio` — shows `Key` and match kind `CRC` / `ID` / `RES` / `FP` / `MISS`) + `F10` hot-reload.
-   - Run `python tools/validate_tsv.py "<game_dir>/retrocc/lang/<lang>/subtitles.tsv" --speakers "<game_dir>/retrocc/lang/<lang>/speakers.tsv"`.
+   - Run `python tools/dict_tool.py check "<game_dir>/retrocc/lang/<lang>/subtitles.tsv" --speakers "<game_dir>/retrocc/lang/<lang>/speakers.tsv"`.
 
 ---
 
 ## 5. Engine Defaults & Game Isolation
 
 The engine core (`src/core/`), render/audio/proxy/input backends (`src/backends/`), root `CMakeLists.txt`, and `tools/` are game-agnostic (no game-specific profiles or speaker hardcoding outside `games/<game>/`):
-- **Build defaults (`CMakeLists.txt`):** supports both x86 and x64 toolchains; `RETROCC_GAME` defaults to `_template` and `RETROCC_RENDER` defaults to `auto`. Pass `-DRETROCC_GAME=<game>` when building a concrete profile (and `--game-name <game>` to `tools/package_release.py`).
+- **Build defaults (`CMakeLists.txt`):** supports both x86 and x64 toolchains; `RETROCC_GAME` defaults to `_template` and `RETROCC_RENDER` defaults to `auto`. Pass `-DRETROCC_GAME=<game>` when building a concrete profile (and `--game-name <game>` to `tools/dict_tool.py package`).
 - **Config defaults (`src/core/retrocc/config.hpp`):** `lang = "en"`, `max_audio_distance = 0.0f` (unlimited until configured per game), `enable_enemies = true` (filters `priority == 2` combat barks), and neutral `default_rcc` closed rounded banner (`style = Modern`, `banner_bg = "#101214"`, `bg_opacity = 0.68f`, `border_thickness` / `banner_border_width = 0.0f`, `banner_rounding = 6.0f`, `banner_wing_ratio = 0.0f`, `text_color = "#F2EDE4"`, `cc_color = "#B8BCC4"`, `source_color = "#9E9E9E"`, `hud_color = "#E6C25A"`, `text_opacity = 0.96f`). Game profiles with specific coordinate scales or styling should ship `retrocc/profile.ini` and/or `retrocc/config.ini`.
 - **Speaker labels & colors (`src/core/ui/overlay_ui.cpp`):** resolved from `lang/<lang>/speakers.tsv` (fallback: `NPC` cyan or `cfg.text_color` when `show_speaker == false`).
 - **Cooldowns (`src/core/subs/subtitle_manager.cpp`):** driven purely by numeric `priority` tiers (`>= 8`, `4..7`, `3`/`Announcer`, `2`, `<= 1`/`CC`) with no hardcoded character names.

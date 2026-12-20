@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""All-in-one RetroCC dictionary tool for modders.
+"""All-in-one RetroCC modding tool for subtitles, audio, cutscenes, and releases.
 
 Commands:
-  init <out_dir>                Create starter speakers.tsv, subtitles.tsv, ui.tsv, docs.tsv
-  build <audio_src> <out_dir>   Scan audio folder or .zip/.crf/.pk3, run Whisper, build/merge TSVs
-  check <dir> [--fix]           Validate TSV pack (and optionally clean BOM/CRLF/trailing spaces)
   probe <exe_or_dir>            Inspect game PE imports, render/audio APIs, archives, and movies
+  init <out_dir>                Create starter speakers.tsv, subtitles.tsv, ui.tsv, docs.tsv
+  build <audio_src> <out_dir>   Scan audio folder or .zip/.crf/.pk3, run Whisper/ASR, build/merge TSVs
+  align <srt_or_dir>            Shift, normalize (CPS/TSV), and VAD-snap cutscene .srt timings
+  fingerprint <src> [--out]     Compute 64-bit audio fingerprints (WAV/OGG/MP3/FLAC/.crf/.zip)
+  check <dir_or_tsv> [--fix]    Validate TSV pack (and optionally clean BOM/CRLF/blank lines/spaces)
+  package --game-dir ...        Package a distributable RetroCC release .zip
+  tui                           Launch interactive TUI menu (default when run with no arguments)
 """
 
 from __future__ import annotations
@@ -33,10 +37,12 @@ TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from fingerprint_audio import compute_audio_fingerprint, decode_audio_bytes  # noqa: E402
+from lib.audio_fp import cmd_fingerprint, compute_audio_fingerprint, decode_audio_bytes  # noqa: E402
+from lib.packager import cmd_package  # noqa: E402
 from lib.pe_probe import cmd_probe, is_zip_archive  # noqa: E402
+from lib.srt_align import cmd_align  # noqa: E402
+from lib.tsv_validate import validate as validate_subtitles  # noqa: E402
 from lib.tui import run_tui  # noqa: E402
-from validate_tsv import validate as validate_subtitles  # noqa: E402
 
 AUDIO_EXTS = {".wav", ".ogg", ".mp3", ".flac", ".wma", ".aiff", ".voc"}
 
@@ -613,14 +619,21 @@ def cmd_build(args: argparse.Namespace, on_progress: Callable[[int, int, int, in
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    d = Path(args.dir)
-    sub_path = d / "subtitles.tsv"
-    spk_path = d / "speakers.tsv"
+    target = Path(args.dir)
+    if target.is_file():
+        sub_path = target
+        d = target.parent
+    else:
+        d = target
+        sub_path = d / "subtitles.tsv"
+    spk_override = getattr(args, "speakers", None)
+    spk_path = Path(spk_override) if spk_override else (d / "speakers.tsv")
     if not sub_path.exists():
         print(f"ERROR: {sub_path} not found", file=sys.stderr)
         return 1
     if args.fix:
-        for p in (sub_path, spk_path, d / "ui.tsv", d / "docs.tsv"):
+        targets = (sub_path, spk_path, d / "ui.tsv", d / "docs.tsv") if target.is_dir() else (sub_path,)
+        for p in targets:
             if not p.exists():
                 continue
             text = p.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
@@ -687,12 +700,37 @@ def main() -> int:
     p_build.add_argument("--asr-url", default="", help=argparse.SUPPRESS)
     p_build.add_argument("--no-whisper", action="store_true", help=argparse.SUPPRESS)
 
-    p_chk = sub.add_parser("check", help="Validate (and optionally --fix) TSV files in <dir>")
-    p_chk.add_argument("dir")
-    p_chk.add_argument("--fix", action="store_true", help="Strip BOM, normalize LF, trim trailing spaces")
+    p_chk = sub.add_parser("check", help="Validate (and optionally --fix) TSV files in <dir> or a subtitles.tsv file")
+    p_chk.add_argument("dir", help="Language directory or path to subtitles.tsv")
+    p_chk.add_argument("--speakers", type=Path, default=None, help="Optional speakers.tsv to validate speaker IDs")
+    p_chk.add_argument("--fix", action="store_true", help="Strip BOM, normalize LF, drop blank lines, trim trailing spaces")
 
     p_probe = sub.add_parser("probe", help="Inspect game .exe/.dll imports, render/audio APIs, archives")
     p_probe.add_argument("target", help="Path to game .exe or game directory")
+
+    p_align = sub.add_parser("align", help="Align, shift, normalize (CPS/TSV), and VAD-snap .srt files")
+    p_align.add_argument("target", type=Path, help=".srt file or directory containing .srt files")
+    p_align.add_argument("--offset-ms", type=int, default=0, help="Constant shift in ms (e.g. 500 or -300)")
+    p_align.add_argument("--min-ms", type=int, default=1200, help="Minimum cue duration in ms (default: 1200)")
+    p_align.add_argument("--max-ms", type=int, default=12000, help="Maximum cue duration in ms (default: 12000)")
+    p_align.add_argument("--cps", type=float, default=16.0, help="Reading speed in chars/sec (0 to disable, default: 16)")
+    p_align.add_argument("--gap-ms", type=int, default=60, help="Minimum gap between cues in ms (default: 60)")
+    p_align.add_argument("--tsv", type=Path, default=None, help="Optional subtitles.tsv for duration lookup")
+    p_align.add_argument("--media", type=Path, default=None, help="Optional video/audio file or folder for VAD snap")
+    p_align.add_argument("--snap-window-ms", type=int, default=2500, help="Max speech-onset snap distance in ms (default: 2500)")
+    p_align.add_argument("--dry-run", action="store_true", help="Report changes without modifying files")
+
+    p_fp = sub.add_parser("fingerprint", help="Compute 64-bit perceptual audio fingerprints (WAV/OGG/MP3/FLAC/.crf/.zip)")
+    p_fp.add_argument("input", type=Path, help="Audio file, directory, or .crf/.zip archive")
+    p_fp.add_argument("--out", type=Path, default=None, help="Optional output fingerprints.tsv path")
+
+    p_pkg = sub.add_parser("package", help="Package a distributable RetroCC release .zip")
+    p_pkg.add_argument("--repo", type=Path, default=TOOLS_DIR.parent, help="Path to RetroCC repo root")
+    p_pkg.add_argument("--game-dir", type=Path, required=True, help="Game directory containing retrocc/")
+    p_pkg.add_argument("--game-name", type=str, required=True, help="Profile/package identifier")
+    p_pkg.add_argument("--dll", type=Path, default=None, help="Path to built proxy DLL (e.g. build_x86/winmm.dll)")
+    p_pkg.add_argument("--pack-version", type=str, default=None, help="Override subtitle pack version (default: retrocc/PACK_VERSION)")
+    p_pkg.add_argument("--out-dir", type=Path, default=TOOLS_DIR.parent / "dist", help="Output folder for .zip")
 
     sub.add_parser("tui", help="Launch interactive TUI menu (also default when run with no arguments)")
 
@@ -702,7 +740,11 @@ def main() -> int:
             on_build=cmd_build,
             on_check=cmd_check,
             on_init=cmd_init,
+            on_align=cmd_align,
+            on_fingerprint=cmd_fingerprint,
+            on_package=cmd_package,
             on_resolve_asr=resolve_asr_options,
+            repo_root=TOOLS_DIR.parent,
             error_cls=ToolError,
         )
 
@@ -720,6 +762,12 @@ def main() -> int:
             return cmd_build(args)
         if args.cmd == "probe":
             return cmd_probe(args)
+        if args.cmd == "align":
+            return cmd_align(args)
+        if args.cmd == "fingerprint":
+            return cmd_fingerprint(args)
+        if args.cmd == "package":
+            return cmd_package(args)
         return cmd_check(args)
     except ToolError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
