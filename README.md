@@ -12,9 +12,9 @@ Modular C++23 subtitle & closed-captions overlay engine for classic PC games —
 
 ## Why RetroCC?
 
-Many classic PC games from the late 1990s and 2000s shipped with **no in-game subtitles**, cutscene-only captions, or text locked inside proprietary archives. Adding subtitles or translations traditionally meant unpacking game data, patching binaries, and rewriting the same plumbing from scratch for every engine.
+Many classic PC games and console ports from the late 1990s and 2000s shipped with **no in-game subtitles at all** — often English-only, with captions limited to cutscenes or, in rare cases, text hardcoded inside proprietary archives. Adding subtitles or a translation meant patching game resources and `.exe` binaries, which is how most fan localizations and mods have traditionally been built.
 
-RetroCC solves this as a **reusable, non-invasive overlay**: drop a proxy DLL next to the game's `.exe`, intercept audio/video calls and the active graphics API at runtime, and render customizable, multi-language subtitles and `[CC]` captions from plain `.tsv` / `.srt` files — leaving original game files completely untouched.
+RetroCC grew out of [HLCC](https://github.com/grvelvet/HLCC) (a subtitle engine for the original *Half-Life*) as a universal overlay: drop a proxy DLL next to the `.exe` to intercept audio/video events and the game's renderer on the fly, displaying customizable multi-language subtitles and `[CC]` cues from plain `.tsv` / `.srt` files without touching original game files. Modern render backends are included for remasters as well. Porting a game is still meticulous work, but the heavy lifting is already done — in rare cases a bit of C++ is needed, and that workflow is covered in the documentation.
 
 ## Features
 
