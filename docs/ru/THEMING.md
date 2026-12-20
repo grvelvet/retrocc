@@ -32,7 +32,7 @@
 - `profile =` *(закомментировано = auto)* — принудительное имя профиля игры
 
 #### `[Appearance]`
-- `theme_mode = default` — активная тема (`game` | `default` | `custom`)
+- `theme_mode = default` — активная тема (`game` | `default` | `custom`; *автоматически переключается на `game` при первом запуске, если есть `profile.ini` или игровой хук баннера*)
 - `custom_use_game_hooks = 1` — использовать игровые `OverlayHooks` в режиме `custom` (`1` | `0`)
 - `style = modern` — стиль шрифта и подложки (`retro` — пиксельный SVGA | `modern` — гладкий HD)
 - `font_scale = 1.0` — масштаб текста и UI (`0.5` .. `3.0`)
@@ -125,34 +125,51 @@ wing_ratio       = 0.0
 rounding         = 6.0
 ```
 
-**2. Кроваво-готический (в духе *Blood: Fresh Supply*):**
+**2. Кроваво-готический (*Blood: Fresh Supply* — `games/blood_fs/assets/retrocc/profile.ini`):**
 ```ini
+[Appearance]
+style            = retro
+text_color       = #F5EDE0
+hud_color        = #FAD975
+text_opacity     = 1.00
+
 [Banner]
-bg_opacity       = 0.76
+bg_opacity       = 0.72
 bg_color         = #120606
 border_top       = #9E2921
 border_bottom    = #3D0D0D
-glow             = 0.35
-soft_edges       = 1
-border_thickness = 1.5
-border_roughness = 0.0
+border_thickness = 1.0
+padding_x        = 22.0
+padding_y        = 8.0
+wing_ratio       = 0.22
+rounding         = 0.0
+scanline_opacity = 0.28
 ```
 
-**3. Кованое железо и пергамент (в духе *Thief Gold*):**
+**3. Кованое железо и пергамент (*Thief Gold* — `games/thief_gold/assets/retrocc/profile.ini`):**
 ```ini
 [Appearance]
+style            = modern
+custom_font      = pala.ttf ; системный Palatino или свой .ttf в <game_dir>/retrocc/fonts/
 slide_animation  = 0
-custom_font      = my_serif.ttf ; положите в <game_dir>/retrocc/fonts/ (или не задавайте для системного Palatino/Georgia)
+text_color       = #F5EDE0
+hud_color        = #FAD975
+text_opacity     = 1.00
 
 [Banner]
-bg_opacity       = 0.74
+bg_opacity       = 0.72
 bg_color         = #11161F
 border_top       = #687078
 border_bottom    = #32373C
-glow             = 0.0
+glow             = 0.00
 soft_edges       = 1
 border_thickness = 2.2
 border_roughness = 0.65
+padding_x        = 28.0
+padding_y        = 8.0
+wing_ratio       = 0.34
+rounding         = 0.0
+scanline_opacity = 0.20
 
 [Subtitles]
 cc_position      = top_center

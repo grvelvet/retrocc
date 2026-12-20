@@ -5,6 +5,7 @@
 > Looking for a 10-minute step-by-step tutorial? Start with [QUICKSTART.md](QUICKSTART.md).
 
 ## Contents
+- [Building from Source (`x64` / `x86`)](#building-from-source-x64--x86)
 - [1. Audio Discovery, Matching & Pitfalls](#1-audio-discovery-matching--pitfalls)
   - [1.1. Reading Time (TTL), Priorities, Cooldowns & `[CC]`](#11-reading-time-ttl-priorities-cooldowns--cc)
   - [1.2. Styling, Fonts & Translating to Other Languages](#12-styling-fonts--translating-to-other-languages)
@@ -22,6 +23,35 @@ RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and
 ### Two Ways to Add a Game
 - **Zero-C++ (for standard OpenAL / DirectSound / Miles / XAudio2 / WaveOut + video games):** copy `games/_template/` to `games/<game>/`, declare only `PROXY` and `HOOKS` in `CMakeLists.txt` without `SOURCES` (automatically links `generic_profile.cpp`), and set `[Profile]`, `[Appearance]`, and `[Banner]` in `assets/retrocc/profile.ini`. *Note:* Zero-C++ means you do not need to write C++ code, though compiling the proxy DLL with CMake is still required unless using a prebuilt binary.
 - **Hybrid profile (C++ + `profile.ini`):** when custom memory hooks, `FallbackResolver`, `NativeSubsSensor`, or custom `OverlayHooks` geometry are needed, add `game_profile.cpp` / custom sensors via `SOURCES` while keeping styling in `profile.ini`.
+
+---
+
+## Building from Source (`x64` / `x86`)
+
+Requires **CMake >= 3.25**, **Ninja** (or Visual Studio MSVC), and a **C++23** compiler (LLVM-MinGW `clang++` or MSVC). First configure downloads `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`), and `vulkan_headers` (`v1.3.296`) via `FetchContent` (no external DirectX or Vulkan SDK required).
+
+**64-bit (`build_x64/`):**
+```powershell
+cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build build_x64 --parallel
+ctest --test-dir build_x64 -C Release --output-on-failure
+```
+
+**32-bit (`build_x86/`, LLVM-MinGW `i686` or MSVC `Win32`):**
+```powershell
+# LLVM-MinGW x86:
+cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build build_x86 --parallel
+ctest --test-dir build_x86 -C Release --output-on-failure
+
+# Or MSVC multi-config (use -A x64 for 64-bit):
+# cmake -S . -B build_x86 -A Win32 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+# cmake --build build_x86 --config Release --parallel
+# ctest --test-dir build_x86 -C Release --output-on-failure
+```
+
+- **Output DLL:** `build_<arch>/<proxy>.dll` (Ninja) or `build_<arch>/Release/<proxy>.dll` (MSVC).
+- **Layer isolation check:** `python -B tools/check_isolation.py`.
 
 ---
 
@@ -43,7 +73,7 @@ RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and
 
 ---
 
-## 1.1. Reading Time (TTL), Priorities, Cooldowns & `[CC]`
+### 1.1. Reading Time (TTL), Priorities, Cooldowns & `[CC]`
 
 - **TTL formula (`dictionary.cpp`):**
   $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
@@ -55,7 +85,7 @@ RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and
 
 ---
 
-## 1.2. Styling, Fonts & Translating to Other Languages
+### 1.2. Styling, Fonts & Translating to Other Languages
 
 Visual customization (`retro`/`modern`, colors, `custom_font`, `OverlayHooks`) is documented in [THEMING.md](THEMING.md).
 

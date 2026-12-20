@@ -32,7 +32,7 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `profile =` *(commented = auto)* — force a specific game profile name
 
 #### `[Appearance]`
-- `theme_mode = default` — `game` | `default` | `custom`
+- `theme_mode = default` — `game` | `default` | `custom` *(auto-switches to `game` on first launch when `profile.ini` or a game banner hook is present)*
 - `custom_use_game_hooks = 1` — allow game `OverlayHooks` in `custom` mode (`1` | `0`)
 - `style = modern` — `retro` (pixel SVGA) | `modern` (smooth HD)
 - `font_scale = 1.0` — text & UI scale (`0.5` .. `3.0`)
@@ -125,34 +125,51 @@ wing_ratio       = 0.0
 rounding         = 6.0
 ```
 
-**2. Crimson Gothic (*Blood: Fresh Supply* style):**
+**2. Crimson Gothic (*Blood: Fresh Supply* — `games/blood_fs/assets/retrocc/profile.ini`):**
 ```ini
+[Appearance]
+style            = retro
+text_color       = #F5EDE0
+hud_color        = #FAD975
+text_opacity     = 1.00
+
 [Banner]
-bg_opacity       = 0.76
+bg_opacity       = 0.72
 bg_color         = #120606
 border_top       = #9E2921
 border_bottom    = #3D0D0D
-glow             = 0.35
-soft_edges       = 1
-border_thickness = 1.5
-border_roughness = 0.0
+border_thickness = 1.0
+padding_x        = 22.0
+padding_y        = 8.0
+wing_ratio       = 0.22
+rounding         = 0.0
+scanline_opacity = 0.28
 ```
 
-**3. Forged Iron & Parchment (*Thief Gold* style):**
+**3. Forged Iron & Parchment (*Thief Gold* — `games/thief_gold/assets/retrocc/profile.ini`):**
 ```ini
 [Appearance]
+style            = modern
+custom_font      = pala.ttf ; system Palatino, or place a custom .ttf in <game_dir>/retrocc/fonts/
 slide_animation  = 0
-custom_font      = my_serif.ttf ; place in <game_dir>/retrocc/fonts/ (or omit to use built-in Windows Palatino/Georgia)
+text_color       = #F5EDE0
+hud_color        = #FAD975
+text_opacity     = 1.00
 
 [Banner]
-bg_opacity       = 0.74
+bg_opacity       = 0.72
 bg_color         = #11161F
 border_top       = #687078
 border_bottom    = #32373C
-glow             = 0.0
+glow             = 0.00
 soft_edges       = 1
 border_thickness = 2.2
 border_roughness = 0.65
+padding_x        = 28.0
+padding_y        = 8.0
+wing_ratio       = 0.34
+rounding         = 0.0
+scanline_opacity = 0.20
 
 [Subtitles]
 cc_position      = top_center

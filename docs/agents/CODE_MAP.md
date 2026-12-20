@@ -9,9 +9,10 @@ Compact architectural reference for porting **RetroCC** (`v1.3.0`, C++23) to new
 ```
 RetroCC/
 ├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
+├── README.md / README.ru.md         # Project overview and documentation index (EN / RU)
 ├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
 ├── docs/
-│   ├── en/ & ru/                    # User/modder guides (`QUICKSTART.md`, `PORTING.md`, `TOOLS.md`, `THEMING.md`)
+│   ├── en/ & ru/                    # User/modder guides (`GAMES.md`, `QUICKSTART.md`, `PORTING.md`, `TOOLS.md`, `THEMING.md`)
 │   └── agents/                      # Agent context docs (`ARCHITECTURE_RULES.md`, `CODE_MAP.md`)
 ├── src/                             # Engine source tree (core + platform/render/audio backends)
 │   ├── core/                        # Game-agnostic engine core (no SafetyHook, GAPI, or audio API headers)

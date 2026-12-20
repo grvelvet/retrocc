@@ -41,9 +41,3 @@ Follow strict layer separation between the engine core (`src/core/`), platform/r
   - run `ctest --test-dir build_x64 -C Release --output-on-failure` and/or `ctest --test-dir build_x86 -C Release --output-on-failure`;
   - run `python -B tools/check_isolation.py`;
   - update [CODE_MAP.md](CODE_MAP.md) whenever files or contracts are added or moved.
-
-## 5. Task Planning & Model Selection
-
-- Before starting a non-trivial or multi-step task, break it down into concrete steps (table or list) specifying for each step:
-  - **recommended model tier** (lightweight/fast for routine edits, tests, and template sensors; primary/senior model for architectural changes and low-level debugging),
-  - **reasoning effort** (`Low` — routine edits, tests, template porting; `Medium` — lifecycle, COM, render hook debugging; `High` — architectural and cross-module contract changes; `Extra High` — deep redesign, thread races, and complex low-level debugging).

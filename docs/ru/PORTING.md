@@ -5,6 +5,7 @@
 > Нужен быстрый пошаговый старт за 10 минут? Начните с [QUICKSTART.md](QUICKSTART.md).
 
 ## Содержание
+- [Сборка из исходников (`x64` / `x86`)](#сборка-из-исходников-x64--x86)
 - [1. Поиск реплик, аудио и подводные камни](#1-поиск-реплик-аудио-и-подводные-камни)
   - [1.1. Время на прочтение (TTL), приоритеты, кулдауны и `[CC]`](#11-время-на-прочтение-ttl-приоритеты-кулдауны-и-cc)
   - [1.2. Оформление, шрифты и перевод на другие языки](#12-оформление-шрифты-и-перевод-на-другие-языки)
@@ -22,6 +23,35 @@ RetroCC спроектирован как модульный оверлей: я�
 ### Два способа подключить игру
 - **Zero-C++ (для типовых игр на OpenAL / DirectSound / Miles / XAudio2 / WaveOut + видео):** скопируйте `games/_template/` в `games/<game>/`, укажите в `CMakeLists.txt` только `PROXY` и `HOOKS` без `SOURCES` (подключится общий `generic_profile.cpp`), а имя процесса, настройки роликов и тему задайте в `assets/retrocc/profile.ini`. *Примечание:* Zero-C++ означает, что писать код на C++ не нужно, однако сборка прокси-DLL через CMake всё равно требуется (если не используется готовый бинарник).
 - **Гибридный профиль (C++ + `profile.ini`):** если нужны нестандартные хуки в память, `FallbackResolver`, `NativeSubsSensor` или кастомная геометрия `OverlayHooks`, добавьте `game_profile.cpp` / свои сенсоры в `SOURCES`, оставив оформление в `profile.ini`.
+
+---
+
+## Сборка из исходников (`x64` / `x86`)
+
+Требуются **CMake >= 3.25**, **Ninja** (или Visual Studio MSVC) и компилятор **C++23** (LLVM-MinGW `clang++` или MSVC). При первой конфигурации `FetchContent` скачивает `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`) и `vulkan_headers` (`v1.3.296`) — отдельная установка DirectX SDK или Vulkan SDK не нужна.
+
+**64-битная сборка (`build_x64/`):**
+```powershell
+cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build build_x64 --parallel
+ctest --test-dir build_x64 -C Release --output-on-failure
+```
+
+**32-битная сборка (`build_x86/`, LLVM-MinGW `i686` или MSVC `Win32`):**
+```powershell
+# LLVM-MinGW x86:
+cmake -S . -B build_x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-clang -DCMAKE_CXX_COMPILER=i686-w64-mingw32-clang++ -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+cmake --build build_x86 --parallel
+ctest --test-dir build_x86 -C Release --output-on-failure
+
+# Либо MSVC multi-config (для 64-bit используйте -A x64):
+# cmake -S . -B build_x86 -A Win32 -DRETROCC_GAME=<profile> -DRETROCC_RENDER=auto
+# cmake --build build_x86 --config Release --parallel
+# ctest --test-dir build_x86 -C Release --output-on-failure
+```
+
+- **Готовая DLL:** `build_<arch>/<proxy>.dll` (Ninja) или `build_<arch>/Release/<proxy>.dll` (MSVC).
+- **Проверка изоляции слоёв:** `python -B tools/check_isolation.py`.
 
 ---
 
@@ -43,7 +73,7 @@ RetroCC спроектирован как модульный оверлей: я�
 
 ---
 
-## 1.1. Время на прочтение (TTL), приоритеты, кулдауны и `[CC]`
+### 1.1. Время на прочтение (TTL), приоритеты, кулдауны и `[CC]`
 
 - **Формула TTL (`dictionary.cpp`):**
   $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ мс}$$
@@ -55,7 +85,7 @@ RetroCC спроектирован как модульный оверлей: я�
 
 ---
 
-## 1.2. Оформление, шрифты и перевод на другие языки
+### 1.2. Оформление, шрифты и перевод на другие языки
 
 Настройка тем (`retro`/`modern`, цвета, `custom_font`, `OverlayHooks`) вынесена в [THEMING.md](THEMING.md).
 

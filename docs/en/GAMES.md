@@ -1,0 +1,30 @@
+# Supported Games & Built-in Profiles
+
+*Language / Язык: **English** | [Русский](../ru/GAMES.md)*
+
+> **Note:** This repository stores the RetroCC engine source code and game profile configurations (`profile.ini`). Subtitle packs (`retrocc/lang/<lang>/subtitles.tsv`, `.srt`) are not bundled in the repository — build your own with [TOOLS.md](TOOLS.md) or install a separately distributed subtitle pack.
+
+| Game / Profile | Target `.exe` | Arch | Proxy DLL | Audio / Render | Profile Notes |
+| --- | --- | --- | --- | --- | --- |
+| **Blood: Fresh Supply** (`blood_fs`) | `anuket_x64.exe` | x64 | `version.dll` | OpenAL + Media + `KexFontSensor` / `auto` (GL/VK) | [games/blood_fs/README.md](../../games/blood_fs/README.md) |
+| **Manhunt** (`manhunt`) | `manhunt.exe` | x86 | `version.dll` | Miles + `NativeSubsSensor` / `auto` (DX8) | [games/manhunt/README.md](../../games/manhunt/README.md) |
+| **Thief Gold** (`thief_gold`) | `THIEF.EXE` | x86 | `winmm.dll` | OpenAL + DirectSound + Media + `cSfxSlot::Start` / `auto` (DX9) | [games/thief_gold/README.md](../../games/thief_gold/README.md) |
+| **New Game Template** (`_template`) | `*` (`profile.ini`) | x64 / x86 | `version.dll` | OpenAL + Media / `auto` | [Quickstart](QUICKSTART.md) · [Porting Guide](PORTING.md) |
+
+---
+
+## Installation & Controls
+
+1. Build the profile DLL following [PORTING.md](PORTING.md#building-from-source-x64--x86) (or unpack a prebuilt release archive if available).
+2. Copy `<proxy>.dll` (`version.dll`, `winmm.dll`, or `dinput8.dll`) and the `retrocc/` folder (containing `profile.ini` and `lang/<lang>/`) next to the game's `.exe`.
+3. Launch the game:
+   - **`F8`** — open settings overlay (language, `Game` / `Default` / `Custom` themes, `Retro Style`, live `Audio Log`).
+   - **`F10`** — hot-reload `profile.ini`, `config.ini`, and subtitle dictionaries.
+
+---
+
+## Troubleshooting & Uninstall
+
+- **Uninstall:** Delete `<proxy>.dll`, the `retrocc/` folder, and `retrocc.log` from the game directory. Original game files are never modified.
+- **Conflict with ASI loaders or other mods:** If another mod already places `version.dll`, `winmm.dll`, or `dinput8.dll` in the game folder, rebuild the profile with a different `PROXY` value in `games/<profile>/CMakeLists.txt` (see [PORTING.md](PORTING.md#4-proxy-dlls-mod-compatibility--hotkeys)).
+- **Antivirus false positives:** Because RetroCC uses a proxy DLL and runtime hooking (`SafetyHook`) to render the overlay, some antivirus scanners may flag freshly built DLLs. You can always verify and compile the DLL directly from source.

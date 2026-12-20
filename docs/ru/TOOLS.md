@@ -24,7 +24,7 @@
 1. Разведка .exe и архивов      ->  dict_tool.py probe <game.exe>
 2. Создание заготовок TSV       ->  dict_tool.py init <lang_dir>
 3. Индексация аудио + ASR       ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
-   (опционально sidecar FP)     ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
+   (только для 8-кол. TSV)      ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
 4. Выравнивание .srt роликов    ->  align_srt.py <lang_dir>/movies --media <game_movies>
 5. Чистка и валидация TSV       ->  dict_tool.py check <lang_dir> --fix
                                     validate_tsv.py <lang_dir>/subtitles.tsv --speakers <lang_dir>/speakers.tsv
@@ -44,7 +44,7 @@
 - `probe <target>`: читает PE-заголовки `.exe` и соседних `.dll`, сканирует архивы и ролики → выводит отчёт в консоль.
 - `init <out_dir>`: создаёт шаблоны `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, `docs.tsv` (уже существующие файлы не перезаписывает).
 - `build <audio_src> <out_dir>`: читает папку со звуками или ZIP-совместимый архив (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf` или любой файл с сигнатурой `PK\x03\x04`) с форматами `.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc` → создаёт/обновляет `<out_dir>/subtitles.tsv` (сохраняя резервную копию `subtitles.tsv.bak`), дополняет `<out_dir>/speakers.tsv` и запускает `validate_tsv`.
-- `check <dir> [--fix]`: проверяет `<dir>/subtitles.tsv` (и `<dir>/speakers.tsv`); при `--fix` убирает UTF-8 BOM, переводит переводы строк в LF и обрезает хвостовые пробелы во всех TSV-файлах в `<dir>`.
+- `check <dir> [--fix]`: проверяет `<dir>/subtitles.tsv` (и `<dir>/speakers.tsv`); при `--fix` убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы во всех TSV-файлах в `<dir>`.
 
 ### Подкоманды и ключевые флаги
 
@@ -62,7 +62,7 @@
 | | `--prompt <text>` | Опциональный `initial_prompt` (имена персонажей, термины лора) для Whisper или HTTP ASR. |
 | | `--min-speech-sec <f>` | Клипы короче этого порога (в секундах) помечаются как `CC` / `[SFX]` (по умолчанию `0.45`). |
 | | `--retranscribe` | Перераспознать даже те строки, у которых уже есть не-плейсхолдерный текст в `subtitles.tsv`. |
-| `check` | `<dir> [--fix]` | Проверить `<dir>/subtitles.tsv` (и `speakers.tsv`, если есть). `--fix` чистит BOM, CRLF и хвостовые пробелы. |
+| `check` | `<dir> [--fix]` | Проверить `<dir>/subtitles.tsv` (и `speakers.tsv`, если есть). `--fix` чистит BOM, CRLF, пустые строки и хвостовые пробелы. |
 | `tui` | *(нет)* | Запустить интерактивное консольное меню. |
 
 *(Скрытые алиасы обратной совместимости для `build`: `--no-whisper`, `--asr-cmd`, `--asr-batch-cmd`, `--asr-url`.)*
@@ -90,7 +90,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\ru" --fix
 | **Без нейросети** | `--asr none` (`off` / `no`) | Создаёт заготовки `[TODO:<stem>]` (и `[SFX]` для клипов `< --min-speech-sec`) с готовыми `crc32_u8`, `duration_sec` и `fingerprint`. |
 | **Внешний пофайловый CLI** | `--asr "tool --in {wav}"` | Пишет временный 16 кГц моно WAV, подставляет `{wav}` (или дописывает путь в конец команды, если `{wav}` не указан) и читает текст из `stdout`. |
 | **Внешний пакетный CLI** | `--asr "tool --dir {dir} --out {out}"` | Выгружает все клипы (`000000.wav`, …) и `manifest.tsv` (`<fname>\t<sfx_define>`) во временную папку `{dir}`. Читает TSV-строки `<id>\t<text>` из `{out}` (или `stdout`, если `{out}` не создан). |
-| **HTTP ASR-сервер** | `--asr "http://127.0.0.1:8000/v1/audio/transcriptions"` | Отправляет OpenAI-совместимый `POST multipart/form-data` (`file=audio.wav`, `language`, опционально `model` и `prompt`, таймаут 60 с). Разбирает JSON `{"text": "..."}` или обычный текст. |
+| **HTTP ASR-сервер** | `--asr "http://127.0.0.1:8000/v1/audio/transcriptions"` | Отправляет OpenAI-совместимый `POST multipart/form-data` (`file=audio.wav`, `language`, `model` [по умолчанию `base` — указывайте `--model whisper-1` или имя модели сервера явно, если сервер этого требует], опционально `prompt`, таймаут 60 с). Разбирает JSON `{"text": "..."}` или обычный текст. |
 
 ### Примеры запуска
 
@@ -149,7 +149,7 @@ python tools/align_srt.py "<game_dir>\retrocc\lang\ru\movies\intro.srt" --offset
 
 ## 5. `tools/fingerprint_audio.py` — 64-битные аудио-отпечатки
 
-**Назначение:** вычисляет 64-битный перцептивный Goertzel-отпечаток звука (бит-в-бит совпадает с `src/core/subs/fingerprint.cpp` на сыром PCM), чтобы субтитры срабатывали даже после ресемплинга или перекодирования.
+**Назначение:** вычисляет 64-битный перцептивный Goertzel-отпечаток звука (бит-в-бит совпадает с `src/core/subs/fingerprint.cpp` на сыром PCM), чтобы субтитры срабатывали даже после ресемплинга или перекодирования. Примечание: `dict_tool.py build` уже заполняет 9-ю колонку `fingerprint` автоматически; отдельный `fingerprint_audio.py` нужен для генерации sidecar-файла `fingerprints.tsv` к 8-колоночным словарям (например, созданным через `scripts/thief_gold/index_snd_crf.py`).
 
 **Зависимости:** `.wav` читается нативно (`wave`); для `.ogg`, `.mp3`, `.flac` требуется `av` (PyAV).
 

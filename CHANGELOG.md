@@ -1,5 +1,11 @@
 # RetroCC Changelog
 
+## Unreleased
+- **Documentation overhaul (Diátaxis layout):**
+  - Split `README.md` (EN) and `README.ru.md` (RU), moved built-in games list and player install/troubleshooting into `docs/{en,ru}/GAMES.md`, and moved full CMake build instructions into `docs/{en,ru}/PORTING.md`.
+  - Added `docs/{en,ru}/QUICKSTART.md` (10-minute Zero-C++ tutorial) and `docs/{en,ru}/TOOLS.md` (complete CLI/TUI, ASR, `.srt`, fingerprinting, and `scripts/` reference).
+  - Reorganized agent context docs under `docs/agents/` (`ARCHITECTURE_RULES.md`, `CODE_MAP.md`), added self-documenting comments to `games/_template/`, and updated `tools/requirements.txt`.
+
 ## v1.3.0 — 2026-12-14
 - **Zero-C++ game profiles & `profile.ini`:**
   - Added `src/backends/proxy/generic_profile.cpp` and converted `games/_template/` to a Zero-C++ skeleton (`CMakeLists.txt` without `SOURCES` + `[Profile]` manifest in `assets/retrocc/profile.ini`).

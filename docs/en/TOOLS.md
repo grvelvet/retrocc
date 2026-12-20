@@ -24,7 +24,7 @@ All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and
 1. Recon .exe / archives        ->  dict_tool.py probe <game.exe>
 2. Create starter TSVs          ->  dict_tool.py init <lang_dir>
 3. Index audio + run ASR        ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
-   (optional sidecar FPs)       ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
+   (only for 8-col TSVs w/o FP) ->  fingerprint_audio.py <audio_src> --out <lang_dir>/fingerprints.tsv
 4. Align cutscene .srt files    ->  align_srt.py <lang_dir>/movies --media <game_movies>
 5. Clean & validate TSVs        ->  dict_tool.py check <lang_dir> --fix
                                     validate_tsv.py <lang_dir>/subtitles.tsv --speakers <lang_dir>/speakers.tsv
@@ -44,7 +44,7 @@ All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and
 - `probe <target>`: reads `.exe` / game folder PE headers and scans archives/movies → prints console report.
 - `init <out_dir>`: creates starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, `docs.tsv` (skips existing files).
 - `build <audio_src> <out_dir>`: reads audio folder or ZIP-based archive (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, or any `PK\x03\x04` file) containing `.wav`, `.ogg`, `.mp3`, `.flac`, `.wma`, `.aiff`, `.voc` → creates/merges `<out_dir>/subtitles.tsv` (backing up previous file to `subtitles.tsv.bak`), updates `<out_dir>/speakers.tsv`, and runs `validate_tsv`.
-- `check <dir> [--fix]`: reads `<dir>/subtitles.tsv` (and `<dir>/speakers.tsv`, `ui.tsv`, `docs.tsv` when `--fix` is set) → validates and optionally strips UTF-8 BOM, normalizes line endings to LF, and trims trailing spaces.
+- `check <dir> [--fix]`: reads `<dir>/subtitles.tsv` (and `<dir>/speakers.tsv`, `ui.tsv`, `docs.tsv` when `--fix` is set) → validates and optionally strips UTF-8 BOM, normalizes line endings to LF, removes blank lines, and trims trailing spaces.
 
 ### Subcommands & Key Flags
 
@@ -62,7 +62,7 @@ All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and
 | | `--prompt <text>` | Optional `initial_prompt` (character names, lore terms) for Whisper or HTTP ASR. |
 | | `--min-speech-sec <f>` | Clips shorter than this duration (seconds) are tagged as `CC` / `[SFX]` (default: `0.45`). |
 | | `--retranscribe` | Re-run ASR even for rows that already have non-placeholder text in `subtitles.tsv`. |
-| `check` | `<dir> [--fix]` | Validate `<dir>/subtitles.tsv` (and `speakers.tsv` if present). `--fix` strips BOM, normalizes LF, and trims trailing spaces across TSV files in `<dir>`. |
+| `check` | `<dir> [--fix]` | Validate `<dir>/subtitles.tsv` (and `speakers.tsv` if present). `--fix` strips BOM, normalizes LF, removes blank lines, and trims trailing spaces across TSV files in `<dir>`. |
 | `tui` | *(none)* | Launch interactive terminal menu. |
 
 *(Hidden backward-compatible aliases for `build`: `--no-whisper`, `--asr-cmd`, `--asr-batch-cmd`, `--asr-url`.)*
@@ -90,7 +90,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\en" --fix
 | **Skip ASR** | `--asr none` (`off` / `no`) | Generates `[TODO:<stem>]` placeholders (and `[SFX]` for clips `< --min-speech-sec`) with valid `crc32_u8`, `duration_sec`, and `fingerprint`. |
 | **External single-file CLI** | `--asr "tool --in {wav}"` | Writes a temporary 16 kHz mono WAV, substitutes `{wav}` (or appends the path if `{wav}` is omitted), and reads transcript text from `stdout`. |
 | **External batch CLI** | `--asr "tool --dir {dir} --out {out}"` | Writes all clips (`000000.wav`, …) + `manifest.tsv` (`<fname>\t<sfx_define>`) into a temp `{dir}`. Reads tab-separated `<id>\t<text>` lines from `{out}` (or `stdout` if `{out}` was not created). |
-| **HTTP ASR API** | `--asr "http://127.0.0.1:8000/v1/audio/transcriptions"` | Sends OpenAI-compatible `POST multipart/form-data` (`file=audio.wav`, `language`, optional `model` and `prompt`, 60 s timeout). Parses JSON `{"text": "..."}` or raw plain text. |
+| **HTTP ASR API** | `--asr "http://127.0.0.1:8000/v1/audio/transcriptions"` | Sends OpenAI-compatible `POST multipart/form-data` (`file=audio.wav`, `language`, `model` [defaults to `base` — pass `--model whisper-1` or your server's model ID explicitly if required], optional `prompt`, 60 s timeout). Parses JSON `{"text": "..."}` or raw plain text. |
 
 ### Examples
 
@@ -149,7 +149,7 @@ python tools/align_srt.py "<game_dir>\retrocc\lang\en\movies\intro.srt" --offset
 
 ## 5. `tools/fingerprint_audio.py` — 64-Bit Audio Fingerprints
 
-**Purpose:** Computes RetroCC's 64-bit perceptual Goertzel audio fingerprint (matching `src/core/subs/fingerprint.cpp` bit-for-bit on raw PCM) so lines still match when game re-releases resample or re-encode audio.
+**Purpose:** Computes RetroCC's 64-bit perceptual Goertzel audio fingerprint (matching `src/core/subs/fingerprint.cpp` bit-for-bit on raw PCM) so lines still match when game re-releases resample or re-encode audio. Note that `dict_tool.py build` already fills column 9 (`fingerprint`) automatically; use `fingerprint_audio.py` when adding a sidecar `fingerprints.tsv` to legacy 8-column dictionaries (such as `scripts/thief_gold/index_snd_crf.py` output).
 
 **Dependencies:** Native `.wav` uses stdlib `wave`; `.ogg`, `.mp3`, `.flac` require `av` (PyAV).
 
