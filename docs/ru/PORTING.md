@@ -2,6 +2,8 @@
 
 *Язык / Language: [English](../en/PORTING.md) | **Русский***
 
+← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · **Портирование** · [Инструменты](TOOLS.md) · [Темы](THEMING.md)
+
 > Нужен быстрый пошаговый старт за 10 минут? Начните с [QUICKSTART.md](QUICKSTART.md).
 
 ## Содержание

@@ -2,6 +2,8 @@
 
 *Язык / Language: [English](../en/TOOLS.md) | **Русский***
 
+← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · **Инструменты** · [Темы](THEMING.md)
+
 ## Содержание
 - [1. Схема пайплайна моддера](#1-схема-пайплайна-моддера)
 - [2. `tools/dict_tool.py` — универсальный CLI и TUI](#2-toolsdict_toolpy--универсальный-cli-и-tui)

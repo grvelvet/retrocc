@@ -2,6 +2,8 @@
 
 *Language / Язык: **English** | [Русский](../ru/TOOLS.md)*
 
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · **Tools** · [Theming](THEMING.md)
+
 ## Contents
 - [1. Modder Pipeline Overview](#1-modder-pipeline-overview)
 - [2. `tools/dict_tool.py` — All-in-One CLI & TUI](#2-toolsdict_toolpy--all-in-one-cli--tui)

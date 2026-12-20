@@ -2,6 +2,8 @@
 
 *Language / Язык: **English** | [Русский](../ru/THEMING.md)*
 
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · [Tools](TOOLS.md) · **Theming**
+
 ## Contents
 - [1. INI-Based Theming (`profile.ini` / `config.ini`)](#1-ini-based-theming-profileini--configini)
   - [Full `config.ini` Reference](#full-configini-reference-from-srccoreruntimeconfigcpp)

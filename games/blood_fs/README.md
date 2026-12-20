@@ -1,5 +1,7 @@
 # RetroCC — Blood: Fresh Supply (`blood_fs`)
 
+← [README](../../README.md) · [Supported Games](../../docs/en/GAMES.md)
+
 - **Target `.exe`:** `anuket_x64.exe` (x64)
 - **Proxy DLL:** `version.dll` (`build_x64/version.dll`)
 - **Render backend:** `auto` (OpenGL / Vulkan in KEX Engine)

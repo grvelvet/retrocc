@@ -2,6 +2,8 @@
 
 *Язык / Language: [English](../en/THEMING.md) | **Русский***
 
+← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · [Инструменты](TOOLS.md) · **Темы**
+
 ## Содержание
 - [1. Настройка темы через `profile.ini` / `config.ini` (без C++)](#1-настройка-темы-через-profileini--configini-без-c)
   - [Полный справочник ключей `config.ini`](#полный-справочник-ключей-configini-по-srccoreruntimeconfigcpp)

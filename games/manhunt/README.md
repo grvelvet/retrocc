@@ -1,5 +1,7 @@
 # RetroCC — Manhunt (`manhunt`)
 
+← [README](../../README.md) · [Supported Games](../../docs/en/GAMES.md)
+
 - **Target `.exe`:** `manhunt.exe` (x86)
 - **Proxy DLL:** `version.dll` (`build_x86/version.dll`)
 - **Render backend:** `auto` (DirectX 8)

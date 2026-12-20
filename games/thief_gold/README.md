@@ -1,5 +1,7 @@
 # RetroCC — Thief Gold (`thief_gold`)
 
+← [README](../../README.md) · [Supported Games](../../docs/en/GAMES.md)
+
 - **Target `.exe`:** `THIEF.EXE` (x86)
 - **Proxy DLL:** `winmm.dll` (`build_x86/winmm.dll`)
 - **Render backend:** `auto` (DirectX 9)

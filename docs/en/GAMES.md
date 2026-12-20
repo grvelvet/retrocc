@@ -2,6 +2,8 @@
 
 *Language / Язык: **English** | [Русский](../ru/GAMES.md)*
 
+← [README](../../README.md) · **Games** · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · [Tools](TOOLS.md) · [Theming](THEMING.md)
+
 > **Note (WIP):** This repository currently hosts the RetroCC engine source code and the Zero-C++ template (`games/_template/`). Game-specific profile builds and subtitle packs (`blood_fs`, `manhunt`, `thief_gold`) are still in progress and not yet published in this repository — use `_template` with [QUICKSTART.md](QUICKSTART.md) to build your own profile today.
 
 | Game / Profile | Target `.exe` | Arch | Proxy DLL | Audio / Render | Profile Notes |

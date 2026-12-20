@@ -2,6 +2,8 @@
 
 *Language / Язык: **English** | [Русский](../ru/QUICKSTART.md)*
 
+← [README](../../README.md) · [Games](GAMES.md) · **Quickstart** · [Porting](PORTING.md) · [Tools](TOOLS.md) · [Theming](THEMING.md)
+
 This linear tutorial walks you from cloning the repository to seeing your first live subtitle line in a new game using a **Zero-C++ profile** (no C++ coding required).
 
 ---

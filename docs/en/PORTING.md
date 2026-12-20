@@ -2,6 +2,8 @@
 
 *Language / Язык: **English** | [Русский](../ru/PORTING.md)*
 
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · **Porting** · [Tools](TOOLS.md) · [Theming](THEMING.md)
+
 > Looking for a 10-minute step-by-step tutorial? Start with [QUICKSTART.md](QUICKSTART.md).
 
 ## Contents
