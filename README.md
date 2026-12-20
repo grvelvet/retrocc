@@ -1,11 +1,15 @@
-# RetroCC
+<h1 align="center">RetroCC</h1>
 
-**English** | [Русский](README.ru.md)
+<p align="center">
+  <strong>English</strong> | <a href="README.ru.md">Русский</a>
+</p>
 
-![Version](https://img.shields.io/badge/version-1.3.0-blue)
-![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C)
-![Platform](https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt="C++23">
+  <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt="Platform">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
+</p>
 
 Modular C++23 subtitle & closed-captions overlay engine for classic PC games — **without modifying original game assets**.
 
@@ -15,7 +19,7 @@ Modular C++23 subtitle & closed-captions overlay engine for classic PC games —
 
 ## Documentation
 
-- [Supported Games](docs/en/GAMES.md) — built-in game profiles (`blood_fs`, `manhunt`, `thief_gold`) and player installation steps.
+- [Supported Games](docs/en/GAMES.md) — reference game profiles (WIP) and player installation/troubleshooting notes.
 - [Quickstart Guide](docs/en/QUICKSTART.md) — 10-minute tutorial from cloning to your first subtitle line (Zero-C++).
 - [Porting Guide](docs/en/PORTING.md) — building from source, audio/text/video hooks, dictionary formats, priorities, and hybrid C++ profiles.
 - [Tools Reference](docs/en/TOOLS.md) — CLI/TUI `dict_tool.py`, Whisper / external / HTTP ASR, `.srt` alignment, TSV validation, and release packaging.

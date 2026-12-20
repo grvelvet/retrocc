@@ -50,7 +50,7 @@
 
 | Подкоманда | Аргументы / флаги | Описание |
 | --- | --- | --- |
-| `probe` | `<target>` | Разведка `.exe` или папки игры: разрядность (`x86`/`x64`), статические и delay-load импорты, соседние `.dll`, подходящие прокси, рендер/аудио API, подсказки по 40+ форматам архивов и видеоролики. |
+| `probe` | `<target>` | Разведка `.exe` или папки игры: разрядность (`x86`/`x64`), статические и delay-load импорты, соседние `.dll`, подходящие прокси (в `CMakeLists.txt` `PROXY` указывайте `version`/`winmm`/`dinput8` без `_dll`), рендер/аудио API, подсказки по 40+ форматам архивов и видеоролики. |
 | `init` | `<out_dir>` | Создать стартовые `speakers.tsv`, `subtitles.tsv`, `ui.tsv` и `docs.tsv`. |
 | `build` | `<audio_src> <out_dir>` | Просканировать аудио, посчитать `crc32_u8` декодированного PCM и 64-битный `fingerprint`, прогнать ASR и слить с существующим `subtitles.tsv` без затирания ручных переводов. |
 | | `--model <name>` | Модель встроенного Whisper или поле `model` для HTTP API (`tiny`/`base`/`small`/`medium`/`large-v3`; по умолчанию `base`). |
@@ -86,7 +86,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\ru" --fix
 
 | Режим | Значение `--asr` | Как работает |
 | --- | --- | --- |
-| **Встроенный `faster-whisper`** | *(не указывать)* | Локальный `faster-whisper` (`vad_filter=True`, `beam_size=5` или `BatchedInferencePipeline` при `--batch-size > 1`). На Windows автоматически добавляет `nvidia/cublas/bin` и `nvidia/cudnn/bin` из site-packages в пути DLL. |
+| **Встроенный `faster-whisper`** | *(не указывать)* | Локальный `faster-whisper` (`vad_filter=True`, `beam_size=5` или `BatchedInferencePipeline` при `--batch-size > 1`). На Windows автоматически добавляет `nvidia/cublas/bin` и `nvidia/cudnn/bin` из site-packages (для ускорения на NVIDIA GPU установите `nvidia-cublas-cu12` и `nvidia-cudnn-cu12`, иначе будет автоматический откат на CPU `int8`). |
 | **Без нейросети** | `--asr none` (`off` / `no`) | Создаёт заготовки `[TODO:<stem>]` (и `[SFX]` для клипов `< --min-speech-sec`) с готовыми `crc32_u8`, `duration_sec` и `fingerprint`. |
 | **Внешний пофайловый CLI** | `--asr "tool --in {wav}"` | Пишет временный 16 кГц моно WAV, подставляет `{wav}` (или дописывает путь в конец команды, если `{wav}` не указан) и читает текст из `stdout`. |
 | **Внешний пакетный CLI** | `--asr "tool --dir {dir} --out {out}"` | Выгружает все клипы (`000000.wav`, …) и `manifest.tsv` (`<fname>\t<sfx_define>`) во временную папку `{dir}`. Читает TSV-строки `<id>\t<text>` из `{out}` (или `stdout`, если `{out}` не создан). |

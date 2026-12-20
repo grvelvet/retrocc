@@ -81,7 +81,7 @@ ctest --test-dir build_x86 -C Release --output-on-failure
 - **Queue & eviction (`SubtitleManager`):** up to `kMaxLines = 5` lines; when full, replaces the lowest-priority line if `victim->priority <= incoming.priority`.
 - **Dialogue focus:** while any non-fading line has `priority >= 7`, incoming non-`CC` lines with `priority <= 5` are skipped; adding a `priority >= 7` line softly fades existing `priority <= 5` non-`CC` lines (`320 ms`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
 - **Cooldowns:** `priority >= 8` (`2000 ms` per CRC/ID), `priority == 3` / `Announcer` (`10000 ms`), `priority == 4` (`30000 ms`), `5..7` (`6000 ms`), `priority <= 2` / `CC` (`3500 ms` per identical text + `2500 ms` per-speaker limit at `priority == 2`).
-- **`[CC]` cues:** use `speaker = CC`, `priority = 1`, empty `text_en`, and a short bracketed cue `[Door creaks]` in column 8 (`text_ru`). Note: `enable_directional` (`◄` / `►`) is kept in `config.ini` / `profile.ini` for `CC` cues, but is hidden from the `F8` UI while 3D panning across games remains unreliable.
+- **`[CC]` cues:** use `speaker = CC`, `priority = 1`, empty `text_en`, and a short bracketed cue `[Door creaks]` in column 8 (`text_ru`). Note: `enable_directional` (`◄` / `►`) is kept in `config.ini` / `profile.ini`, but is hidden from `F8` and currently experimental (3D panning varies across old engines, and `U+25C4`/`U+25BA` are not yet included in `kGlyphRanges`).
 
 ---
 

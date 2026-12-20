@@ -37,7 +37,7 @@ Copy the template folder:
 Copy-Item -Recurse games\_template games\my_game
 ```
 
-1. Edit **`games/my_game/CMakeLists.txt`** to match your `probe` result (keep `SOURCES` omitted to use the built-in Zero-C++ `generic_profile.cpp`):
+1. Edit **`games/my_game/CMakeLists.txt`** to match your `probe` result (keep `SOURCES` omitted to use the built-in Zero-C++ `generic_profile.cpp`). Note: pass only the stem (`version`, `winmm`, or `dinput8`) to `PROXY` — omit `_dll` even if `probe` prints `version_dll`:
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
        PROXY   version        # version | winmm | dinput8

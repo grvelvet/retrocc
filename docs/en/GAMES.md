@@ -2,7 +2,7 @@
 
 *Language / Язык: **English** | [Русский](../ru/GAMES.md)*
 
-> **Note:** This repository stores the RetroCC engine source code and game profile configurations (`profile.ini`). Subtitle packs (`retrocc/lang/<lang>/subtitles.tsv`, `.srt`) are not bundled in the repository — build your own with [TOOLS.md](TOOLS.md) or install a separately distributed subtitle pack.
+> **Note (WIP):** This repository currently hosts the RetroCC engine source code and the Zero-C++ template (`games/_template/`). Game-specific profile builds and subtitle packs (`blood_fs`, `manhunt`, `thief_gold`) are still in progress and not yet published in this repository — use `_template` with [QUICKSTART.md](QUICKSTART.md) to build your own profile today.
 
 | Game / Profile | Target `.exe` | Arch | Proxy DLL | Audio / Render | Profile Notes |
 | --- | --- | --- | --- | --- | --- |

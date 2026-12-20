@@ -13,5 +13,8 @@
 av>=12.0.0
 numpy>=1.26.0
 
-# Optional: built-in Whisper ASR for tools/dict_tool.py build and scripts/thief_gold/transcribe_thief.py
+# Optional: built-in Whisper ASR for tools/dict_tool.py build
 faster-whisper>=1.0.0
+# Optional (Windows NVIDIA GPU acceleration for faster-whisper; otherwise falls back to CPU int8):
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12

@@ -37,7 +37,7 @@ python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 Copy-Item -Recurse games\_template games\my_game
 ```
 
-1. Отредактируйте **`games/my_game/CMakeLists.txt`** по результатам `probe` (не добавляйте `SOURCES` — тогда автоматически подключится встроенный Zero-C++ `generic_profile.cpp`):
+1. Отредактируйте **`games/my_game/CMakeLists.txt`** по результатам `probe` (не добавляйте `SOURCES` — тогда автоматически подключится встроенный Zero-C++ `generic_profile.cpp`). Важно: в `PROXY` указывается короткое имя (`version`, `winmm` или `dinput8`) **без** `_dll`, даже если `probe` выводит `version_dll`:
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
        PROXY   version        # version | winmm | dinput8
@@ -95,8 +95,8 @@ cmake --build build_x86 --parallel
 
 ## Шаг 5. Поимка первого звука через `Audio Log`
 
-1. Запустите игру. RetroCC создаст `<game_dir>/retrocc.log` и `<game_dir>/retrocc/config.ini`.
-2. Нажмите **`F8`** для открытия настроек и перейдите на вкладку **`Audio Log`** (в русском интерфейсе — **`Диагностика звука`**).
+1. Запустите игру. RetroCC создаст `<game_dir>/retrocc.log` и `<game_dir>/retrocc/config.ini` (по умолчанию с `lang = en`, поэтому сразу откройте **`F8`** → вкладка **`Subtitles` / `Субтитры`** и выберите язык `ru`, либо задайте `lang = ru` в `profile.ini`).
+2. Перейдите в **`F8`** на вкладку **`Audio Log`** (в русском интерфейсе — **`Диагностика звука`**).
 3. Вызовите в игре нужную реплику или звуковой эффект.
 4. Посмотрите таблицу **`Audio Log`** (или включите **`Log Unmatched Audio`** / **`Лог неизвестных звуков`** и откройте `retrocc.log`): при наведении на строку `MISS` отображаются `CRC32`, `ID` и `FP` (64-битный аудио-отпечаток).
 
@@ -109,7 +109,6 @@ cmake --build build_x86 --parallel
    crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerprint
    1234abcd	0	intro_line	NPC	2.50	8	Watch your step.	Смотри под ноги.	0000000000000000
    ```
-   *(Если в `config.ini` выбран `lang = en`, переключите язык на `ru` в меню `F8` → вкладка `Subtitles` / `Субтитры`.)*
 2. Вернитесь в игру и нажмите **`F10`** — RetroCC перечитает `profile.ini`, `config.ini` и словари без перезапуска.
 3. Повторите звук: на экране появится субтитр, а в **`Audio Log`** статус сменится на **`CRC`** (зелёный).
 

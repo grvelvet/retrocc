@@ -50,7 +50,7 @@ All scripts require **Python 3.10+**. Optional packages for non-WAV decoding and
 
 | Subcommand | Arguments / Flags | Description |
 | --- | --- | --- |
-| `probe` | `<target>` | Inspect `.exe` or game folder: architecture (`x86`/`x64`), static & delay-load imports, sibling `.dll`s, proxy candidates, render/audio APIs, 40+ archive hints, and movies. |
+| `probe` | `<target>` | Inspect `.exe` or game folder: architecture (`x86`/`x64`), static & delay-load imports, sibling `.dll`s, proxy candidates (note: use `version`/`winmm`/`dinput8` without `_dll` in `CMakeLists.txt` `PROXY`), render/audio APIs, 40+ archive hints, and movies. |
 | `init` | `<out_dir>` | Create starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, and `docs.tsv`. |
 | `build` | `<audio_src> <out_dir>` | Scan audio files, compute decoded PCM `crc32_u8` + 64-bit `fingerprint`, run ASR, and merge with existing `subtitles.tsv` without overwriting manual translations. |
 | | `--model <name>` | Built-in Whisper model or HTTP API `model` field (`tiny`/`base`/`small`/`medium`/`large-v3`; default: `base`). |
@@ -86,7 +86,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\en" --fix
 
 | Mode | `--asr` Value | How It Works |
 | --- | --- | --- |
-| **Built-in `faster-whisper`** | *(omitted)* | Uses local `faster-whisper` (`vad_filter=True`, `beam_size=5`, or `BatchedInferencePipeline` when `--batch-size > 1`). Auto-adds pip `nvidia/cublas/bin` and `nvidia/cudnn/bin` to DLL search paths on Windows. |
+| **Built-in `faster-whisper`** | *(omitted)* | Uses local `faster-whisper` (`vad_filter=True`, `beam_size=5`, or `BatchedInferencePipeline` when `--batch-size > 1`). Auto-adds pip `nvidia/cublas/bin` and `nvidia/cudnn/bin` on Windows (install `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` for NVIDIA GPU acceleration; otherwise falls back to CPU `int8`). |
 | **Skip ASR** | `--asr none` (`off` / `no`) | Generates `[TODO:<stem>]` placeholders (and `[SFX]` for clips `< --min-speech-sec`) with valid `crc32_u8`, `duration_sec`, and `fingerprint`. |
 | **External single-file CLI** | `--asr "tool --in {wav}"` | Writes a temporary 16 kHz mono WAV, substitutes `{wav}` (or appends the path if `{wav}` is omitted), and reads transcript text from `stdout`. |
 | **External batch CLI** | `--asr "tool --dir {dir} --out {out}"` | Writes all clips (`000000.wav`, …) + `manifest.tsv` (`<fname>\t<sfx_define>`) into a temp `{dir}`. Reads tab-separated `<id>\t<text>` lines from `{out}` (or `stdout` if `{out}` was not created). |
