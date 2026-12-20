@@ -5,13 +5,18 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt="Version">
-  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt="C++23">
-  <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt="Platform">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
 </p>
 
 Modular C++23 subtitle & closed-captions overlay engine for classic PC games — **without modifying original game assets**.
+
+## Why RetroCC?
+
+Many classic PC games from the late 1990s and 2000s shipped with **no in-game subtitles**, cutscene-only captions, or text locked inside proprietary archives. Adding subtitles or translations traditionally meant unpacking game data, patching binaries, and rewriting the same plumbing from scratch for every engine.
+
+RetroCC solves this as a **reusable, non-invasive overlay**: drop a proxy DLL next to the game's `.exe`, intercept audio/video calls and the active graphics API at runtime, and render customizable, multi-language subtitles and `[CC]` captions from plain `.tsv` / `.srt` files — leaving original game files completely untouched.
+
+## Features
 
 - **Render backends (`-DRETROCC_RENDER=auto`):** DirectX 11, DirectX 9, DirectX 8, OpenGL, Vulkan (auto-detected at runtime).
 - **Audio & Media hooks:** OpenAL (`OpenAL32.dll` / `soft_oal.dll` / `wrap_oal.dll`), DirectSound (`dsound.dll`), Miles (`mss32.dll`), XAudio2 (`2.8` / `2.9`), WaveOut (`winmm.dll`), and cutscene `.srt` playback (`MovieSubsSensor`).

@@ -5,13 +5,18 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt="Version">
-  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt="C++23">
-  <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt="Platform">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
 </p>
 
 Модульный C++23 движок оверлея субтитров и closed captions для классических PC-игр — **без модификации оригинальных ресурсов**.
+
+## Зачем появился RetroCC?
+
+Многие классические PC-игры конца 1990-х и 2000-х выходили вообще **без внутриигровых субтитров**, с субтитрами только в роликах или с текстом, намертво зашитым в проприетарные архивы. Чтобы добавить субтитры или перевод, раньше приходилось перепаковывать ресурсы, патчить `.exe` и заново писать всю обвязку под каждый движок.
+
+RetroCC родился как **универсальный неинвазивный оверлей**: достаточно положить прокси-DLL рядом с `.exe`, чтобы на лету перехватывать аудио/видео-события и рендер игры и выводить настраиваемые многоязычные субтитры и `[CC]`-ремарки из обычных `.tsv` / `.srt` файлов — не трогая оригинальные файлы игры.
+
+## Возможности
 
 - **Рендер-бэкенды (`-DRETROCC_RENDER=auto`):** DirectX 11, DirectX 9, DirectX 8, OpenGL, Vulkan (автодетект в рантайме).
 - **Аудио- и медиа-хуки:** OpenAL (`OpenAL32.dll` / `soft_oal.dll` / `wrap_oal.dll`), DirectSound (`dsound.dll`), Miles (`mss32.dll`), XAudio2 (`2.8` / `2.9`), WaveOut (`winmm.dll`) и `.srt`-ролики (`MovieSubsSensor`).
