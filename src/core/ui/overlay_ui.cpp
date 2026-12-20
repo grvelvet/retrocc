@@ -159,6 +159,7 @@ void ScopedOverlayInputFrame::sync_before_new_frame() {
 void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
     static constexpr ImWchar kGlyphRanges[] = {
         0x0020, 0x00FF,
+        0x0100, 0x017F, // Latin Extended-A (Polish, Czech, Hungarian, Baltic, etc.)
         0x0400, 0x052F,
         0x2010, 0x203A,
         0x2116, 0x2116,

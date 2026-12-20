@@ -14,3 +14,8 @@ __pycache__/
 *.exe
 *.pdb
 *.log
+
+# Local-only personal & agent notes
+GEMINI.md
+docs/agents/BEST_PRACTICES.md
+docs/agents/RETROSPECTIVE.md

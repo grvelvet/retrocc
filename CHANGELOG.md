@@ -32,10 +32,9 @@
   - Added custom `IDirect3DDevice8` overlay backend (`src/backends/render/dx8/`) with cached `StateBlock` per device and `std::atomic<bool> disabled` across backends, plus shared `render::run_imgui_frame(...)` in `render_utils.hpp`.
   - Added `MilesSensor` (`mss32.dll`, `src/backends/hooks/miles/`) and shared `src/backends/hooks/audio_common.hpp` (`PcmDigest`, `compute_spatial_pan`).
   - Added `games/manhunt/` (`manhunt.exe`, `version.dll`, `DX8`, `MilesSensor`, `.bik` cutscenes, native box mute, weathered text).
-- **Core optimizations, runtime versioning & data presets:**
-  - Rewrote `config.cpp` with a declarative `kFields` descriptor table, fixed `text_weathering` INI persistence/round-trip, and added layered `<game_dir>/retrocc/preset.ini` support (`F10`-reloadable) so game presets live in data without C++ edits.
-  - Deduplicated `SoundEntry` storage in `Dictionary` (single `entries_` vector indexed by `std::size_t`), simplified `banner_renderer.cpp` hex color caching (`CachedColor`), and added `ProfileHost::run_dll_main(...)` plus `backends::render::install_host(...)`.
-  - Added `SubtitleManager::set_fallback_resolver(...)` for clean engine-level `resource_name` lookup on CRC/FP miss, moved `OpenAL32.dll` / `soft_oal.dll` / `wrap_oal.dll` discovery and preloading into `OpenALSensor::init()`, embedded `VERSION` + `PACK_VERSION` into `retrocc.log` and the `F8` title bar, and fixed a Vulkan `hk_CreateSwapchainKHR` / `hk_GetDeviceProcAddr` self-deadlock.
+- **Core optimizations & runtime data:**
+  - Rewrote `config.cpp` with a declarative `kFields` descriptor table and fixed `text_weathering` INI persistence/round-trip.
+  - Deduplicated `SoundEntry` storage in `Dictionary` (single `entries_` vector indexed by `std::size_t`), simplified `banner_renderer.cpp` hex color caching (`CachedColor`), and added `ProfileHost::run_dll_main(...)`.
 - **Modder tooling (`tools/dict_tool.py` & `tools/lib/`):**
   - Added all-in-one CLI/TUI `tools/dict_tool.py` (`init`, `build`, `check --fix`, `probe`, interactive RU/EN TUI, Whisper/external ASR/HTTP ASR support) with modular `tools/lib/{pe_probe,tui}.py`, and updated `docs/PORTING.en.md` and `CODE_MAP.md`.
 
