@@ -300,6 +300,7 @@ Rules:
 ```
 
 ### Verification Checklist After Agent Changes
-- Confirm `src/core/` was not modified for a single game (`git diff --stat`).
-- Run `.\build.bat <x64|x86> <game>` (or `ctest --preset <preset>` + `python -B tools/check_isolation.py`).
-- Run `python tools/dict_tool.py check "<lang_dir>" --fix` on any generated/translated TSVs (`0 error(s)`).
+- **Prefer local ASR for transcription:** run speech recognition locally (`faster-whisper` or a local HTTP ASR server via `dict_tool.py build`) instead of uploading thousands of game clips to cloud APIs — it's faster on GPU, private, and free of rate limits.
+- **Expect audio-model hallucinations & proofread:** ASR models frequently invent words on short grunts, screams, static, music stingers, or looping ambience. Always proofread the output before releasing (an LLM can help flag suspicious lines, not replace human review).
+- **In-game playtesting is still required:** no agent or validator replaces actually playing the game — test live to verify timings, `max_distance`, speaker colors, HUD overlap, cutscenes, and missing triggers.
+- **Technical checks:** confirm `src/core/` was not modified for a single game (`git diff --stat`), run `.\build.bat <x64|x86> <game>` (or `ctest --preset <preset>` + `python -B tools/check_isolation.py`), and run `python tools/dict_tool.py check "<lang_dir>" --fix` (`0 error(s)`).
