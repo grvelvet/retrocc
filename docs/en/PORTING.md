@@ -260,7 +260,7 @@ All modder commands live in a single CLI/TUI entry point (`tools/dict_tool.py`) 
 
 ## 9. Working with AI Agents (Recommended)
 
-Using an AI coding agent is the **recommended way** to port new games, debug `retrocc.log` / render / input issues, and process large subtitle packs. The repository ships dedicated, neutral English context files under `docs/agents/` so agents immediately understand the architecture and rules:
+Using an AI coding agent is the **recommended way** to run initial game & **resource reconnaissance** (identifying engine markers, archive formats, unpackers, audio/video middleware, and proxy DLL candidates from folder listings, `probe` output, and logs), as well as to port new games, debug `retrocc.log` / render / input issues, and process large subtitle packs. The repository ships dedicated, neutral English context files under `docs/agents/` so agents immediately understand the architecture and rules:
 
 - **[`docs/agents/ARCHITECTURE_RULES.md`](../agents/ARCHITECTURE_RULES.md)** — layer isolation contract (`src/core/` vs `src/backends/` vs `games/<game>/`), build directory rules (`build_x64/` and `build_x86/`), and mandatory verification.
 - **[`docs/agents/CODE_MAP.md`](../agents/CODE_MAP.md)** — file-by-file map, runtime data flow (`EventBus` → `ProfileHost` → `OverlayUI`), and core contracts (`Dictionary`, `SubtitleManager`, TSV schemas).
@@ -269,7 +269,7 @@ Using an AI coding agent is the **recommended way** to port new games, debug `re
 
 | Aspect | Cloud Agent *(e.g. Antigravity, Claude Code, Cursor, Codex)* | Local Agent / LLM *(e.g. Ollama, LM Studio, llama.cpp + Cline / Aider / Continue)* |
 | --- | --- | --- |
-| **Best suited for** | Full porting workflow: analyzing `probe` output & `retrocc.log`, creating Zero-C++ or hybrid C++ profiles, COM/vtable & render/input debugging, refactoring. | Private/offline batch work: translating & proofreading `subtitles.tsv` / `.srt` in chunks, cleaning Whisper hallucinations, tuning `profile.ini`, tagging `CC` / priorities. |
+| **Best suited for** | **Resource reconnaissance** (engine/archive/middleware identification, unpacker selection) and the full porting workflow: analyzing `probe` output & `retrocc.log`, creating Zero-C++ or hybrid C++ profiles, COM/vtable & render/input debugging, refactoring. | Private/offline batch work: translating & proofreading `subtitles.tsv` / `.srt` in chunks, cleaning Whisper hallucinations, tuning `profile.ini`, tagging `CC` / priorities. |
 | **Context to provide** | `docs/agents/ARCHITECTURE_RULES.md` + `docs/agents/CODE_MAP.md`, plus `probe` output, `retrocc.log`, and relevant TSV snippets. | Keep context focused: `docs/agents/CODE_MAP.md` (or only the target `.tsv`/`.ini` file) and work in small batches (50–150 lines per request). |
 | **Practical notes** | Share logs, `probe` reports, and TSV excerpts rather than copyrighted game archives or binaries. | First CMake configure needs internet for `FetchContent` (`safetyhook`, `zydis`, `imgui`, `vulkan_headers`) — pre-cache dependencies for offline builds. Pairs naturally with a local OpenAI-compatible HTTP ASR server via `dict_tool.py build --asr http://...`. |
 
