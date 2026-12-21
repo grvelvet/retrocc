@@ -32,7 +32,7 @@ RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and
 
 Requires **CMake >= 3.25**, **Ninja** + **LLVM-MinGW** (or Visual Studio MSVC), and **Git**. Quick one-line toolchain install on Windows:
 ```powershell
-winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git Python.Python.3.13
 ```
 First configure downloads `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`), and `vulkan_headers` (`v1.3.296`) via `FetchContent` (no external DirectX or Vulkan SDK required).
 
@@ -51,6 +51,7 @@ ctest --preset x64
 ```
 
 - **Output DLL:** `build_<arch>/<proxy>.dll` (`x64` / `x86`) or `build_<arch>/Release/<proxy>.dll` (`x64-msvc` / `x86-msvc`).
+- **Switching Ninja ↔ MSVC:** delete `build_<arch>/CMakeCache.txt` before switching generators for the same architecture.
 - **Layer isolation check:** `python -B tools/check_isolation.py`.
 
 ---

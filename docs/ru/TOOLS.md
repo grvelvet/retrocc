@@ -20,18 +20,27 @@
 
 ## 1. Схема пайплайна моддера
 
-Все задачи моддера объединены в единой точке входа — **`tools/dict_tool.py`** (Python 3.10+). Опциональные зависимости для декодирования не-WAV форматов и встроенного Whisper перечислены в [tools/requirements.txt](../../tools/requirements.txt).
+Все задачи моддера объединены в единой точке входа — **`tools/dict_tool.py`** (Python 3.10+). Базовые команды работают на стандартной библиотеке; для декодирования не-WAV форматов (`OGG`/`MP3`/`FLAC`/`WMA`/`AVI`) и встроенного Whisper установите опциональные пакеты из [tools/requirements.txt](../../tools/requirements.txt):
+
+```powershell
+pip install -r tools/requirements.txt
+# Опционально для faster-whisper на NVIDIA GPU (Windows):
+pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+```
 
 ```text
 1. Разведка .exe и архивов      ->  dict_tool.py probe <game.exe>
+   (если архив не ZIP-формата — распакуйте WAV/OGG утилитой из строки `Unpack`)
 2. Создание заготовок TSV       ->  dict_tool.py init <lang_dir>
 3. Индексация аудио + ASR       ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
    (только для 8-кол. TSV)      ->  dict_tool.py fingerprint <audio_src> --out <lang_dir>/fingerprints.tsv
-4. Выравнивание .srt роликов    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
-5. Чистка и валидация TSV       ->  dict_tool.py check <lang_dir> --fix
-6. Проверка изоляции ядра (CI)  ->  python -B tools/check_isolation.py
+4. Перевод и вычитка текста     ->  переведите 8-ю колонку (`text_ru` — целевой текст для ЛЮБОГО языка)
+5. Выравнивание .srt роликов    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
+6. Чистка и валидация TSV       ->  dict_tool.py check <lang_dir> --fix
 7. Сборка релизного .zip        ->  dict_tool.py package --game-dir <game_dir> --game-name <game> --dll <dll>
 ```
+
+*(Разработчики движка и CI также запускают `python -B tools/check_isolation.py` — см. [раздел 8](#8-toolscheck_isolationpy--проверка-изоляции-слоёв).)*
 
 ---
 
@@ -92,7 +101,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\ru" --fix
 
 ```powershell
 # Встроенный Whisper (авто GPU/CPU, батчинг и подсказка лора)
-python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --model large-v3 --lang en --batch-size 8 --prompt "Garrett, Hammerites, Keepers"
+python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --model large-v3 --lang en --batch-size 8 --prompt "Character1, Faction, Location"
 
 # Внешний пофайловый CLI (например, whisper.cpp или свой скрипт)
 python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --asr "whisper-cli.exe -m ggml-medium.bin -nt -f {wav}"
@@ -186,7 +195,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --spe
 | --- | --- | --- |
 | `--game-dir` | *(обязат.)* | Папка игры, содержащая `retrocc/`. |
 | `--game-name` | *(обязат.)* | Имя профиля/пака (например, `my_game`). |
-| `--dll` | автопоиск | Явный путь к собранной прокси-DLL (например, `build_x86\winmm.dll`). Автопоиск проверяет `build_x64_<game>`, `build_x86_<game>`, `build_x64`, `build_x86` на наличие `version.dll`, `winmm.dll`, `dinput8.dll`. |
+| `--dll` | автопоиск | Явный путь к собранной прокси-DLL (например, `build_x86\winmm.dll`). **Всегда указывайте `--dll` явно**, если у вас есть и `build_x64/`, и `build_x86/` — автопоиск проверяет `build_x64/` раньше `build_x86/` и может упаковать DLL не той разрядности. |
 | `--pack-version` | `retrocc/PACK_VERSION` | Переопределить версию пака субтитров. |
 | `--out-dir` | `<repo>/dist` | Папка назначения для `.zip`. |
 | `--repo` | корень репо | Путь к корню репозитория RetroCC. |

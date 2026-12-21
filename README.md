@@ -16,7 +16,7 @@ Most games from the late 1990s and 2000s had no subtitles at all. Official trans
 
 RetroCC, which grew out of the [HLCC](https://github.com/grvelvet/HLCC) subtitle engine for *Half-Life*, lets you add subtitles in dozens of languages without touching original game files. A proxy DLL next to the `.exe` intercepts audio and rendering on the fly, reading multi-language subtitles and `[CC]` cues from plain `.tsv` or `.srt` files. Modern render backends for remasters are supported as well.
 
-To add a new game, build the `.dll` from source and transcribe/tag dialogue either manually or with speech-recognition models. If a rare engine requires custom C++ hooks, the documentation includes a step-by-step guide.
+To add a new game, build the `.dll` from source and transcribe/tag dialogue either manually or with speech-recognition models. If a rare engine requires custom C++ hooks, the documentation includes a step-by-step guide. *(The engine and Zero-C++ template are ready for modders today; prebuilt game packs listed in [Supported Games](docs/en/GAMES.md) are still WIP.)*
 
 ## Features
 

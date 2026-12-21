@@ -22,7 +22,7 @@ RetroCC supports two customization tiers:
 
 Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset.ini` as fallback)* and `<game_dir>/retrocc/config.ini`. You can preview changes live in-game:
 - **`F8`** opens the visual editor (including **`Retro Style`**, theme switching **`Game` / `Default` / `Custom`**, color pickers, and **Reset to Game Profile** / **Reset to Default** buttons in `Custom` mode).
-- **`F10`** reloads `profile.ini`, `config.ini`, and dictionaries without restarting the game.
+- **`F10`** reloads `profile.ini`, `config.ini`, and dictionaries without restarting the game *(exception: changing `custom_font` requires a game restart to rebuild the font atlas)*.
 
 > **Important:** `config.ini` overrides `profile.ini`. When testing changes to `profile.ini` via `F10`, remember that any keys already written to `config.ini` (or `theme_mode = custom`) take precedence over `profile.ini`.
 
@@ -38,7 +38,7 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `custom_use_game_hooks = 1` — allow game `OverlayHooks` in `custom` mode (`1` | `0`)
 - `style = modern` — `retro` (pixel SVGA) | `modern` (smooth HD)
 - `font_scale = 1.0` — text & UI scale (`0.5` .. `3.0`)
-- `custom_font =` — `.ttf`/`.otf` filename in `retrocc/fonts/`, path relative to `<game_dir>/`, or system font filename from Windows Fonts
+- `custom_font =` — `.ttf`/`.otf` filename in `retrocc/fonts/`, path relative to `<game_dir>/`, or system font filename from Windows Fonts *(requires a game restart; not reloaded on `F10`)*
 - `gameplay_y = 0.84` / `movie_y = 0.91` — vertical anchor (`0.40` .. `0.98`)
 - `slide_animation = 1` — smooth slide-in/out motion (`1` | `0`)
 - `text_color = #F2EDE4` — main dialogue text color (`#RRGGBB`)

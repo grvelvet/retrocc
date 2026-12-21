@@ -6,16 +6,22 @@
 
 This linear tutorial walks you from cloning the repository to seeing your first live subtitle line in a new game using a **Zero-C++ profile** (no C++ coding required).
 
+> **Tip:** Prefer a menu over CLI flags? Run `python tools/dict_tool.py` with no arguments to open an interactive bilingual (EN/RU) TUI covering `probe`, `init`, `build`, `align`, `fingerprint`, `check`, and `package`.
+
 ---
 
 ## Prerequisites
 
-- **C++23 build tools:** CMake `>= 3.25`, Ninja, LLVM-MinGW `clang++` (or Visual Studio MSVC), and Git. Quick one-line install on Windows:
-  ```powershell
-  winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
-  ```
-  *(Internet access is needed on the first configure for `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
-- **Python 3.10+:** required for `tools/dict_tool.py` (standard library only for `probe`, `init`, `check`, and `--asr none`).
+1. **Install build tools, Git, and Python 3.10+** (one-line `winget` command on Windows):
+   ```powershell
+   winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git Python.Python.3.13
+   ```
+   **Close and reopen PowerShell / your terminal after installing** so `PATH` updates (`cmake`, `ninja`, `git`, and `python` are recognized). *(Internet access is also needed on the first configure for `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
+2. **Clone the repository:**
+   ```powershell
+   git clone https://github.com/grvelvet/retrocc.git
+   cd retrocc
+   ```
 
 ---
 
@@ -29,8 +35,19 @@ python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 
 Note four lines from the output:
 - **`Target`** — executable name and architecture (`x86` or `x64`).
-- **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`).
-- **`Audio`** — detected audio API (`OpenALSensor`, `DirectSoundSensor`, `MilesSensor`, `XAudio2Sensor`, or `WaveOutSensor`).
+- **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`). In `CMakeLists.txt`, pass only the stem (`version`, `winmm`, or `dinput8`) **without** `_dll`.
+- **`Audio`** — detected audio API. Map it to the `HOOKS` token:
+
+  | `probe` Output | `HOOKS` Token |
+  | --- | --- |
+  | `OpenALSensor` | `openal` |
+  | `DirectSoundSensor` | `dsound` |
+  | `MilesSensor (mss32.dll)` | `miles` |
+  | `XAudio2Sensor` | `xaudio2` |
+  | `winmm (waveOut/PlaySound ...)` | `waveout` |
+  | Cutscene videos in `Movies` | `media` |
+
+  *(If `probe` reports `Custom (FMOD)`, `Custom (BASS)`, or `not detected`, the Zero-C++ template won't capture audio automatically — you'll need a custom sensor in C++; see [PORTING.md](PORTING.md).)*
 - **`Movies`** — cutscene video extensions (e.g. `.ogv`, `.avi`, `.bik`), if any.
 
 ---
@@ -43,14 +60,14 @@ Copy the template folder:
 Copy-Item -Recurse games\_template games\my_game
 ```
 
-1. Edit **`games/my_game/CMakeLists.txt`** to match your `probe` result (keep `SOURCES` omitted to use the built-in Zero-C++ `generic_profile.cpp`). Note: pass only the stem (`version`, `winmm`, or `dinput8`) to `PROXY` — omit `_dll` even if `probe` prints `version_dll`:
+1. Edit **`games/my_game/CMakeLists.txt`** to match your `probe` result (keep `SOURCES` omitted to use the built-in Zero-C++ `generic_profile.cpp`). If the game has no cutscenes, simply omit `media`:
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
-       PROXY   version        # version | winmm | dinput8
+       PROXY   version        # version | winmm | dinput8 (no _dll suffix!)
        HOOKS   openal media   # openal | dsound | miles | xaudio2 | waveout | media
    )
    ```
-2. Edit **`games/my_game/assets/retrocc/profile.ini`** and set `name`, `target_exe`, `hooks`, and (if using `media`) `movie_ext` / `movie_dir`:
+2. Edit **`games/my_game/assets/retrocc/profile.ini`** and set `name`, `target_exe`, and `hooks` (if using `media`, set `movie_ext` and `movie_dir`, matched case-insensitively; leave `movie_before_open` / `movie_track_close` at defaults unless cutscene subs start off-timing or stay stuck when skipping):
    ```ini
    [Profile]
    name = my_game
@@ -60,6 +77,10 @@ Copy-Item -Recurse games\_template games\my_game
    movie_dir = movie
    movie_before_open = 1
    movie_track_close = 0
+
+   [General]
+   profile = my_game
+   ; lang = en   ; optional initial language folder before config.ini is created
    ```
 
 ---
@@ -76,6 +97,10 @@ Run `build.bat` with the matching architecture (`x64` or `x86`; use `x64-msvc` /
 .\build.bat x86 my_game
 ```
 
+> **Good to know:**
+> - On the **first run**, `[1/3] Configure` silently downloads dependencies (`FetchContent`) and may appear paused for 1–2 minutes — wait for it to finish.
+> - Switching between Ninja (`x64`/`x86`) and MSVC (`x64-msvc`/`x86-msvc`) presets for the same architecture requires deleting `build_x64\CMakeCache.txt` (or `build_x86\CMakeCache.txt`) first.
+
 *(Under the hood `build.bat` runs `cmake --preset <arch> -DRETROCC_GAME=my_game`, `cmake --build --preset <arch>`, `ctest --preset <arch>`, and `tools/check_isolation.py` using [CMakePresets.json](../../CMakePresets.json).)*
 
 **Output DLL path:**
@@ -85,6 +110,8 @@ Run `build.bat` with the matching architecture (`x64` or `x86`; use `x64-msvc` /
 ---
 
 ## Step 4. Install DLL and Starter Dictionary
+
+Replace `<game_dir>` below with your actual game folder (for example, `C:\Games\MyGame`):
 
 1. Copy the built `<proxy>.dll` next to the game's `.exe` (`<game_dir>/<proxy>.dll`).
 2. Copy `games/my_game/assets/retrocc/` into `<game_dir>/retrocc/`.
@@ -98,21 +125,25 @@ Run `build.bat` with the matching architecture (`x64` or `x86`; use `x64-msvc` /
 ## Step 5. Capture Your First Sound via `Audio Log`
 
 1. Launch the game. RetroCC creates `<game_dir>/retrocc.log` and `<game_dir>/retrocc/config.ini`.
+   *(If `retrocc.log` is not created or `F8` does not open, check proxy DLL name and `x86`/`x64` bitness in [PORTING.md](PORTING.md#6-debugging-checklist).)*
 2. Press **`F8`** to open the Settings overlay and switch to the **`Audio Log`** tab.
-3. Trigger a voice line or sound effect in the game.
-4. Look at the **`Audio Log`** table (or enable **`Log Unmatched Audio`** and check `retrocc.log`): hover over a `MISS` row to see its `CRC32`, `ID`, and `FP` (64-bit audio fingerprint).
+3. Enable **`Log Unmatched Audio`** so unknown sound hashes are written to `<game_dir>/retrocc.log` (tooltip text inside the overlay cannot be selected/copied, so copying from `retrocc.log` is much easier).
+4. Trigger a voice line or sound effect in the game. You'll see a `MISS` row in **`Audio Log`** and a line like this in `retrocc.log`:
+   ```text
+   audio: unmatched crc=0x1234abcd fp=0x0123456789abcdef fmt=22050Hz/1ch/16bit dur=1420ms rel=false dist=0
+   ```
 
 ---
 
 ## Step 6. Add the Line and Hot-Reload with `F10`
 
-1. Open `<game_dir>/retrocc/lang/en/subtitles.tsv` in a UTF-8 editor and add a tab-separated row using the captured `CRC32` (8 lowercase hex digits, without `0x`):
+1. Open `<game_dir>/retrocc/lang/en/subtitles.tsv` in a UTF-8 code/text editor (**VS Code** or **Notepad++** — avoid Excel, which can break encoding/quoting). Add a row separated by real **`Tab`** characters (not spaces), using the captured `CRC32` (8 lowercase hex digits, without `0x`):
    ```tsv
    crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerprint
    1234abcd	0	intro_line	NPC	2.50	8	Watch your step.	Watch your step.	0000000000000000
    ```
 2. Return to the game and press **`F10`** — RetroCC reloads `profile.ini`, `config.ini`, and `subtitles.tsv` without restarting.
-3. Replay the sound: your subtitle appears on screen, and **`Audio Log`** now marks it as **`CRC`** (green).
+3. Replay the sound: your subtitle appears on screen, and a **new** green **`CRC`** row appears at the top of **`Audio Log`** (previous `MISS` rows stay in history).
 
 ---
 

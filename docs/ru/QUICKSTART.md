@@ -6,16 +6,22 @@
 
 Линейный туториал от клонирования репозитория до первой рабочей строки субтитров в новой игре на базе **Zero-C++ профиля** (писать код на C++ не требуется).
 
+> **Совет:** не любите флаги командной строки? Запустите `python tools/dict_tool.py` без аргументов — откроется интерактивное меню на русском со всеми задачами (`probe`, `init`, `build`, `align`, `fingerprint`, `check`, `package`).
+
 ---
 
 ## Что понадобится
 
-- **Инструменты сборки C++23:** CMake `>= 3.25`, Ninja, LLVM-MinGW `clang++` (или Visual Studio MSVC) и Git. Быстрая установка одной командой на Windows:
-  ```powershell
-  winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
-  ```
-  *(При первой конфигурации нужен интернет для `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
-- **Python 3.10+:** для `tools/dict_tool.py` (команды `probe`, `init`, `check` и `--asr none` работают на стандартной библиотеке).
+1. **Установите тулчейн сборки, Git и Python 3.10+** (одна команда `winget` на Windows):
+   ```powershell
+   winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git Python.Python.3.13
+   ```
+   **После установки закройте и заново откройте PowerShell / терминал**, чтобы обновился `PATH` и команды `cmake`, `ninja`, `git`, `python` стали доступны. *(При первой конфигурации также нужен интернет для `FetchContent`: `safetyhook`, `zydis`, `imgui`, `vulkan_headers`.)*
+2. **Клонируйте репозиторий:**
+   ```powershell
+   git clone https://github.com/grvelvet/retrocc.git
+   cd retrocc
+   ```
 
 ---
 
@@ -29,8 +35,19 @@ python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 
 Зафиксируйте 4 строки из вывода:
 - **`Target`** — имя исполняемого файла и разрядность (`x86` или `x64`).
-- **`Proxy`** — какую системную DLL импортирует игра (`version.dll`, `winmm.dll` или `dinput8.dll`).
-- **`Audio`** — обнаруженный аудио-API (`OpenALSensor`, `DirectSoundSensor`, `MilesSensor`, `XAudio2Sensor` или `WaveOutSensor`).
+- **`Proxy`** — какую системную DLL импортирует игра (`version.dll`, `winmm.dll` или `dinput8.dll`). В `CMakeLists.txt` указывайте короткое имя (`version`, `winmm` или `dinput8`) **без** `_dll`.
+- **`Audio`** — обнаруженный аудио-API. Соответствие токенам `HOOKS`:
+
+  | Вывод `probe` | Токен `HOOKS` |
+  | --- | --- |
+  | `OpenALSensor` | `openal` |
+  | `DirectSoundSensor` | `dsound` |
+  | `MilesSensor (mss32.dll)` | `miles` |
+  | `XAudio2Sensor` | `xaudio2` |
+  | `winmm (waveOut/PlaySound ...)` | `waveout` |
+  | Видеоролики в `Movies` | `media` |
+
+  *(Если `probe` выводит `Custom (FMOD)`, `Custom (BASS)` или `not detected`, Zero-C++ шаблон не перехватит звук автоматически — понадобится свой сенсор на C++; см. [PORTING.md](PORTING.md).)*
 - **`Movies`** — расширения видеороликов (например, `.ogv`, `.avi`, `.bik`), если они есть.
 
 ---
@@ -43,14 +60,14 @@ python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 Copy-Item -Recurse games\_template games\my_game
 ```
 
-1. Отредактируйте **`games/my_game/CMakeLists.txt`** по результатам `probe` (не добавляйте `SOURCES` — тогда автоматически подключится встроенный Zero-C++ `generic_profile.cpp`). Важно: в `PROXY` указывается короткое имя (`version`, `winmm` или `dinput8`) **без** `_dll`, даже если `probe` выводит `version_dll`:
+1. Отредактируйте **`games/my_game/CMakeLists.txt`** по результатам `probe` (не добавляйте `SOURCES` — тогда автоматически подключится встроенный Zero-C++ `generic_profile.cpp`). Если в игре нет роликов, просто уберите `media`:
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
-       PROXY   version        # version | winmm | dinput8
+       PROXY   version        # version | winmm | dinput8 (без суффикса _dll!)
        HOOKS   openal media   # openal | dsound | miles | xaudio2 | waveout | media
    )
    ```
-2. Отредактируйте **`games/my_game/assets/retrocc/profile.ini`**: укажите `name`, `target_exe`, `hooks` и (если подключён `media`) `movie_ext` / `movie_dir`:
+2. Отредактируйте **`games/my_game/assets/retrocc/profile.ini`**: укажите `name`, `target_exe` и `hooks` (при использовании `media` задайте `movie_ext` и `movie_dir` — регистр не важен; `movie_before_open` и `movie_track_close` оставьте по умолчанию, меняйте только если титры роликов стартуют не вовремя или не гаснут при пропуске):
    ```ini
    [Profile]
    name = my_game
@@ -60,6 +77,10 @@ Copy-Item -Recurse games\_template games\my_game
    movie_dir = movie
    movie_before_open = 1
    movie_track_close = 0
+
+   [General]
+   profile = my_game
+   lang = ru    ; стартовый язык до первого создания config.ini
    ```
 
 ---
@@ -76,6 +97,10 @@ Copy-Item -Recurse games\_template games\my_game
 .\build.bat x86 my_game
 ```
 
+> **Полезно знать:**
+> - На **первой сборке** этап `[1/3] Configure` молча скачивает зависимости (`FetchContent`) и может 1–2 минуты не выводить текст — это не зависание, просто дождитесь завершения.
+> - При переключении между пресетами Ninja (`x64`/`x86`) и MSVC (`x64-msvc`/`x86-msvc`) для одной разрядности сначала удалите `build_x64\CMakeCache.txt` (или `build_x86\CMakeCache.txt`).
+
 *(Под капотом `build.bat` вызывает `cmake --preset <arch> -DRETROCC_GAME=my_game`, `cmake --build --preset <arch>`, `ctest --preset <arch>` и `tools/check_isolation.py` из [CMakePresets.json](../../CMakePresets.json).)*
 
 **Где лежит готовая DLL:**
@@ -85,6 +110,8 @@ Copy-Item -Recurse games\_template games\my_game
 ---
 
 ## Шаг 4. Установка DLL и стартового словаря
+
+Замените `<game_dir>` на реальный путь к папке с игрой (например, `C:\Games\MyGame`):
 
 1. Скопируйте собранную `<proxy>.dll` рядом с `.exe` игры (`<game_dir>/<proxy>.dll`).
 2. Скопируйте папку `games/my_game/assets/retrocc/` в `<game_dir>/retrocc/`.
@@ -97,22 +124,25 @@ Copy-Item -Recurse games\_template games\my_game
 
 ## Шаг 5. Поимка первого звука через `Audio Log`
 
-1. Запустите игру. RetroCC создаст `<game_dir>/retrocc.log` и `<game_dir>/retrocc/config.ini` (по умолчанию с `lang = en`, поэтому сразу откройте **`F8`** → вкладка **`Subtitles` / `Субтитры`** и выберите язык `ru`, либо задайте `lang = ru` в `profile.ini`).
-2. Перейдите в **`F8`** на вкладку **`Audio Log`** (в русском интерфейсе — **`Диагностика звука`**).
-3. Вызовите в игре нужную реплику или звуковой эффект.
-4. Посмотрите таблицу **`Audio Log`** (или включите **`Log Unmatched Audio`** / **`Лог неизвестных звуков`** и откройте `retrocc.log`): при наведении на строку `MISS` отображаются `CRC32`, `ID` и `FP` (64-битный аудио-отпечаток).
+1. Запустите игру. RetroCC создаст `<game_dir>/retrocc.log` и `<game_dir>/retrocc/config.ini` *(если `lang = ru` не был задан в `profile.ini`, откройте **`F8`** → **`Субтитры`** и выберите `ru`)*.
+   *(Если `retrocc.log` не появился или `F8` не открывается — проверьте имя прокси-DLL и разрядность `x86`/`x64` по [PORTING.md](PORTING.md#6-чеклист-отладки).)*
+2. Перейдите в **`F8`** на вкладку **`Диагностика звука`** (`Audio Log`) и включите **`Лог неизвестных звуков`** (`Log Unmatched Audio`) — текст из всплывающей подсказки оверлея нельзя выделить, поэтому копировать хеши удобнее прямо из `retrocc.log`.
+3. Вызовите в игре нужную реплику или звук. В таблице появится строка `MISS`, а в `retrocc.log` — запись вида:
+   ```text
+   audio: unmatched crc=0x1234abcd fp=0x0123456789abcdef fmt=22050Hz/1ch/16bit dur=1420ms rel=false dist=0
+   ```
 
 ---
 
 ## Шаг 6. Добавление строки и проверка через `F10`
 
-1. Откройте `<game_dir>/retrocc/lang/ru/subtitles.tsv` в редакторе с кодировкой UTF-8 и добавьте строку через `Tab`, подставив пойманный `CRC32` (8 hex-символов без `0x`):
+1. Откройте `<game_dir>/retrocc/lang/ru/subtitles.tsv` в редакторе с поддержкой UTF-8 (**VS Code** или **Notepad++** — не используйте Excel, он ломает кодировку и кавычки). Добавьте строку, разделяя колонки настоящим **`Tab`** (не пробелами), и подставьте пойманный `CRC32` (8 hex-символов без `0x`):
    ```tsv
    crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerprint
    1234abcd	0	intro_line	NPC	2.50	8	Watch your step.	Смотри под ноги.	0000000000000000
    ```
 2. Вернитесь в игру и нажмите **`F10`** — RetroCC перечитает `profile.ini`, `config.ini` и словари без перезапуска.
-3. Повторите звук: на экране появится субтитр, а в **`Audio Log`** статус сменится на **`CRC`** (зелёный).
+3. Повторите звук: на экране появится субтитр, а вверху **`Audio Log`** появится **новая** зелёная строка **`CRC`** (прежние строки `MISS` остаются в истории).
 
 ---
 

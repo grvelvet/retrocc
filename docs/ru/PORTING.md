@@ -32,7 +32,7 @@ RetroCC спроектирован как модульный оверлей: я�
 
 Требуются **CMake >= 3.25**, **Ninja** + **LLVM-MinGW** (или Visual Studio MSVC) и **Git**. Быстрая установка тулчейна на Windows одной командой:
 ```powershell
-winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git Python.Python.3.13
 ```
 При первой конфигурации `FetchContent` скачивает `safetyhook` (`v0.7.0`), `zydis`, `imgui` (`c84ec1e`) и `vulkan_headers` (`v1.3.296`) — отдельная установка DirectX SDK или Vulkan SDK не нужна.
 
@@ -51,6 +51,7 @@ ctest --preset x64
 ```
 
 - **Готовая DLL:** `build_<arch>/<proxy>.dll` (`x64` / `x86`) или `build_<arch>/Release/<proxy>.dll` (`x64-msvc` / `x86-msvc`).
+- **Переключение Ninja ↔ MSVC:** перед сменой генератора для той же разрядности удалите `build_<arch>/CMakeCache.txt`.
 - **Проверка изоляции слоёв:** `python -B tools/check_isolation.py`.
 
 ---

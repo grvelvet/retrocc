@@ -20,18 +20,27 @@
 
 ## 1. Modder Pipeline Overview
 
-All modder workflows run through a single entry point — **`tools/dict_tool.py`** (Python 3.10+). Optional packages for non-WAV decoding and built-in Whisper live in [tools/requirements.txt](../../tools/requirements.txt).
+All modder workflows run through a single entry point — **`tools/dict_tool.py`** (Python 3.10+). Core commands use Python stdlib only; for non-WAV decoding (`OGG`/`MP3`/`FLAC`/`WMA`/`AVI`) and built-in Whisper, install optional dependencies from [tools/requirements.txt](../../tools/requirements.txt):
+
+```powershell
+pip install -r tools/requirements.txt
+# Optional for faster-whisper on NVIDIA GPU (Windows):
+pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+```
 
 ```text
 1. Recon .exe / archives        ->  dict_tool.py probe <game.exe>
+   (if archive is not ZIP-like, extract WAV/OGG first using the tool shown in `Unpack`)
 2. Create starter TSVs          ->  dict_tool.py init <lang_dir>
 3. Index audio + run ASR        ->  dict_tool.py build <audio_src> <lang_dir> [--asr ...]
    (only for 8-col TSVs w/o FP) ->  dict_tool.py fingerprint <audio_src> --out <lang_dir>/fingerprints.tsv
-4. Align cutscene .srt files    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
-5. Clean & validate TSVs        ->  dict_tool.py check <lang_dir> --fix
-6. Verify engine isolation (CI) ->  python -B tools/check_isolation.py
+4. Translate & clean up text    ->  edit column 8 (`text_ru`) — used as target text for ANY lang code
+5. Align cutscene .srt files    ->  dict_tool.py align <lang_dir>/movies --media <game_movies>
+6. Clean & validate TSVs        ->  dict_tool.py check <lang_dir> --fix
 7. Package release .zip         ->  dict_tool.py package --game-dir <game_dir> --game-name <game> --dll <dll>
 ```
+
+*(Engine developers and CI also run `python -B tools/check_isolation.py` — see [Section 8](#8-toolscheck_isolationpy--layer-isolation-audit).)*
 
 ---
 
@@ -92,7 +101,7 @@ python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\en" --fix
 
 ```powershell
 # Built-in Whisper with CUDA/CPU auto-detect, batched inference, and lore prompt
-python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --model large-v3 --lang en --batch-size 8 --prompt "Garrett, Hammerites, Keepers"
+python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --model large-v3 --lang en --batch-size 8 --prompt "Character1, Faction, Location"
 
 # External single-file CLI (e.g. whisper.cpp / custom Python wrapper)
 python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --asr "whisper-cli.exe -m ggml-medium.bin -nt -f {wav}"
@@ -186,7 +195,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --spe
 | --- | --- | --- |
 | `--game-dir` | *(required)* | Game directory containing `retrocc/`. |
 | `--game-name` | *(required)* | Profile/package identifier (e.g. `my_game`). |
-| `--dll` | auto-detect | Explicit path to built proxy DLL (e.g. `build_x86\winmm.dll`). Auto-detect searches `build_x64_<game>`, `build_x86_<game>`, `build_x64`, `build_x86` for `version.dll`, `winmm.dll`, `dinput8.dll`. |
+| `--dll` | auto-detect | Explicit path to built proxy DLL (e.g. `build_x86\winmm.dll`). **Always pass `--dll` explicitly** if you have both `build_x64/` and `build_x86/` — auto-detect checks `build_x64/` before `build_x86/` and may pack the wrong bitness. |
 | `--pack-version` | `retrocc/PACK_VERSION` | Override subtitle pack version string. |
 | `--out-dir` | `<repo>/dist` | Output folder for the `.zip` archive. |
 | `--repo` | repo root | Path to RetroCC repository root. |
