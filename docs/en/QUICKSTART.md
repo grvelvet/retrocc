@@ -122,7 +122,9 @@ Replace `<game_dir>` below with your actual game folder (for example, `C:\Games\
 
 ---
 
-## Step 5. Capture Your First Sound via `Audio Log`
+## Step 5. Smoke-Test Your First Sound via `Audio Log`
+
+> **You do not have to capture the whole game manually.** Steps 5–6 only test **one sound** to confirm that the DLL, audio hook, and overlay are working. For the full game, run `python tools/dict_tool.py build <audio_folder_or_archive> <lang_dir>` — it batch-computes `CRC32`, duration, and 64-bit fingerprints for all audio files and can transcribe speech automatically via Whisper / external / HTTP ASR (see [TOOLS.md](TOOLS.md)). Keep `Audio Log` for smoke tests and rare missing sounds.
 
 1. Launch the game. RetroCC creates `<game_dir>/retrocc.log` and `<game_dir>/retrocc/config.ini`.
    *(If `retrocc.log` is not created or `F8` does not open, check proxy DLL name and `x86`/`x64` bitness in [PORTING.md](PORTING.md#6-debugging-checklist).)*
@@ -144,6 +146,8 @@ Replace `<game_dir>` below with your actual game folder (for example, `C:\Games\
    ```
 2. Return to the game and press **`F10`** — RetroCC reloads `profile.ini`, `config.ini`, and `subtitles.tsv` without restarting.
 3. Replay the sound: your subtitle appears on screen, and a **new** green **`CRC`** row appears at the top of **`Audio Log`** (previous `MISS` rows stay in history).
+
+Your overlay is now verified — switch to `dict_tool.py build` in [TOOLS.md](TOOLS.md) to generate the full dictionary in bulk instead of adding lines one by one.
 
 ---
 
