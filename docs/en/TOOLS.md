@@ -77,9 +77,9 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 ```powershell
 # 1. Inspect a game folder (prints Target, Proxy, Render, Audio, Archives/Unpack engine hints, Movies)
 python tools/dict_tool.py probe "C:\Games\MyGame"
-# Note: probe recognizes 40+ archive formats across engines (id Tech, Dark Engine, GoldSrc, Source,
-# Unreal 1-3, Lithtech, Build, Gamebryo/Creation, RenderWare, Remedy, X-Ray, FMOD, Wwise, XACT, CRI, etc.)
-# and auto-checks whether .pak files are ZIP-based (readable directly by `dict_tool.py build`).
+# Note: probe matches 40+ archive extensions (and checks .pak for ZIP magic bytes) as heuristic hints.
+# Because extensions collide (e.g. .pak) and middleware (.fsb/.bnk) is engine-agnostic, verify the game's
+# actual engine and archive format before extracting audio.
 
 # 2. Build a skeleton dictionary without running ASR
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\en" --asr none

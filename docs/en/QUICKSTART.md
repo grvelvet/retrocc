@@ -62,7 +62,7 @@ Note the key lines from the output:
 
   *(If `probe` reports `Custom (FMOD)`, `Custom (BASS)`, or `not detected`, the Zero-C++ template won't capture audio automatically — you'll need a custom sensor in C++; see [PORTING.md](PORTING.md).)*
 - **`Movies`** — cutscene video extensions (e.g. `.ogv`, `.avi`, `.bik`), if any.
-- **`Archives` / `Unpack`** — save this for later: it tells you where the game's audio lives and which tool unpacks it (if it isn't a ZIP-based archive that `dict_tool.py build` reads directly).
+- **`Archives` / `Unpack`** — heuristic hints based on file extensions and ZIP magic bytes (`.pak`, for example, is used by many different engines). Check what engine and archive format your game actually uses before unpacking audio. *(ZIP-based archives like `.pk3`, `.pk4`, `.crf`, `.zip`, `.iwd`, `.gro`, `.hpk`, `.kpf`, and ZIP `.pak` can be passed straight to `dict_tool.py build`.)*
 
 ---
 

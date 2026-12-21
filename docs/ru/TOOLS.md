@@ -77,9 +77,9 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 ```powershell
 # 1. Разведка папки игры (выводит Target, Proxy, Render, Audio, Archives/Unpack с движком и распаковщиком, Movies)
 python tools/dict_tool.py probe "C:\Games\MyGame"
-# probe знает 40+ форматов архивов и движков (id Tech, Dark Engine, GoldSrc, Source, Unreal 1-3,
-# Lithtech, Build, Gamebryo/Creation, RenderWare, Remedy, X-Ray, FMOD, Wwise, XACT, CRI и др.)
-# и автоматически проверяет, является ли .pak ZIP-архивом (тогда `dict_tool.py build` читает его напрямую).
+# probe сопоставляет 40+ расширений архивов (и проверяет .pak на сигнатуру ZIP) как эвристическую подсказку.
+# Расширения пересекаются (например, .pak), а .fsb/.bnk относятся к аудио-middleware, а не к движку,
+# поэтому перед распаковкой ориентируйтесь на реальный движок и формат архивов игры.
 
 # 2. Сборка каркаса словаря без нейросети
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\ru" --asr none

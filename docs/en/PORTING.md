@@ -67,7 +67,7 @@ ctest --preset x64
 3. Add entries to `retrocc/lang/<lang>/subtitles.tsv` and press **`F10`** to reload live.
 
 ### Option B: Static Asset Indexing (`.pak`, `.wad`, `.grp`, `.zip`, `.bsa`, `.rff`, `.crf`)
-- **Recon engine & archives first:** run `python tools/dict_tool.py probe "<game_dir>"` — it detects 40+ game archive extensions (id Tech, Dark Engine, GoldSrc, Source, UE1–3, Lithtech, Build, Gamebryo/Creation, RenderWare, X-Ray, FMOD, Wwise, etc.), checks whether `.pak` is ZIP-based, and prints which unpacker to use (`Unpack:`) or whether `dict_tool.py build` reads it directly.
+- **Know your archive format:** `python tools/dict_tool.py probe "<game_dir>"` prints heuristic unpacker hints by extension (and checks `.pak` for ZIP magic bytes). Because formats like `.pak` vary widely across engines and `.fsb`/`.bnk` belong to audio middleware, verify the game's actual engine and container format before extracting.
 - **Decoded PCM matters:** `CRC32` in `subtitles.tsv` is hashed from the **decoded PCM bytes** reaching the audio API (`alBufferData`, `IDirectSoundBuffer::Unlock`, `IXAudio2SourceVoice::SubmitSourceBuffer`, `waveOutWrite`), not compressed `.ogg`/`.mp3` files on disk.
 - **Multi-tier lookup (`Dictionary::find_sound`):** `crc32` -> `sfx_id` -> `resource_name` (exact lowercase, then stem) -> 64-bit perceptual `fingerprint` (Hamming `<= 8` bits). Prefer `sfx_id`/`resource_name` (`FallbackResolver`) or `fingerprint` when decoders/resampling vary across game versions.
 - **Distance units:** Tune `max_distance` in `profile.ini` or `config.ini` to match the engine's world units (`0` disables distance culling).
