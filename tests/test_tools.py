@@ -141,9 +141,10 @@ class TestPackager(unittest.TestCase):
             self.assertNotIn("retrocc/debug.log", names)
             with zipfile.ZipFile(zp) as zf:
                 readme = zf.read("retrocc/README.txt").decode("utf-8")
-            self.assertIn("RetroCC - demo", readme)
-            self.assertIn("RetroCC v1.3.0 (Pack v2.1.0)", readme)
-            self.assertIn("Copy winmm.dll", readme)
+            self.assertIn("RetroCC - Demo", readme)
+            self.assertIn("Pack Version : 2.1.0", readme)
+            self.assertIn("Engine       : RetroCC v1.3.0", readme)
+            self.assertIn("1. Copy winmm.dll", readme)
 
 
 class TestPeProbe(unittest.TestCase):

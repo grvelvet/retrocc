@@ -49,34 +49,43 @@ def resolve_pack_version(game_dir: Path, pack_version_arg: str | None) -> str | 
     return None
 
 
+def _format_game_title(game_name: str) -> str:
+    cleaned = game_name.replace("_", " ").replace("-", " ").strip()
+    if cleaned.islower():
+        return cleaned.title()
+    return cleaned
+
+
 def render_pack_readme(
     game_name: str,
     engine_version: str,
     dll_name: str,
     pack_version: str | None = None,
 ) -> str:
-    title = f"RetroCC - {game_name}"
-    rule = "=" * len(title)
-    ver_line = f"RetroCC v{engine_version}" + (f" (Pack v{pack_version})" if pack_version else "")
+    display = _format_game_title(game_name)
+    title = f"RetroCC - {display}"
+    rule = "-" * len(title)
+    meta = []
+    if pack_version:
+        meta.append(f"Pack Version : {pack_version}")
+    meta.append(f"Engine       : RetroCC v{engine_version}")
+    meta.append(f"Proxy DLL    : {dll_name}")
+    meta_block = "\n".join(meta)
     return (
         f"{title}\n"
-        f"{rule}\n\n"
-        f"Subtitle overlay for {game_name} powered by {ver_line}.\n"
-        "Original game files are not modified.\n\n"
-        "Install\n"
-        "-------\n"
-        f"Copy {dll_name} and the retrocc/ folder into the game directory\n"
-        "next to the game executable.\n\n"
-        "Controls\n"
-        "--------\n"
-        "F8  - Open settings overlay (language, style, font scale, audio log).\n"
-        "F10 - Hot-reload profile.ini, config.ini, and subtitle dictionaries.\n\n"
-        "Uninstall\n"
-        "---------\n"
-        f"Delete {dll_name}, the retrocc/ folder, and retrocc.log from the game\n"
-        "directory.\n\n"
-        "Source & documentation:\n"
-        "https://github.com/grvelvet/retrocc\n"
+        f"{rule}\n"
+        f"{meta_block}\n\n"
+        f"Subtitle overlay for {display} without modifying original game files.\n\n"
+        "INSTALL\n"
+        f"  1. Copy {dll_name} and the retrocc/ folder next to the game .exe.\n"
+        "  2. Launch the game.\n\n"
+        "CONTROLS\n"
+        "  F8   Open settings (language, theme, font scale, audio log)\n"
+        "  F10  Hot-reload config, profile, and subtitle files\n\n"
+        "UNINSTALL\n"
+        f"  Delete {dll_name}, the retrocc/ folder, and retrocc.log.\n\n"
+        "LINKS\n"
+        "  https://github.com/grvelvet/retrocc\n"
     )
 
 
