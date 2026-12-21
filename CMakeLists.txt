@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
+if(WIN32)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 project(RetroCC LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -57,7 +60,12 @@ target_link_libraries(retrocc_core PUBLIC imgui_core)
 target_compile_definitions(retrocc_core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE RETROCC_VERSION="${RETROCC_VERSION}")
 
 if(MSVC)
-    set_property(TARGET retrocc_core imgui_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    set_property(TARGET retrocc_core imgui_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    foreach(_dep_tgt safetyhook Zydis Zycore)
+        if(TARGET ${_dep_tgt})
+            set_property(TARGET ${_dep_tgt} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        endif()
+    endforeach()
 endif()
 
 add_subdirectory(src/backends)

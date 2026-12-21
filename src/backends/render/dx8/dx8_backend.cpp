@@ -1,6 +1,7 @@
 #include "render_backends.hpp"
 #include "render_utils.hpp"
 
+#if __has_include(<d3d8.h>)
 #include <d3d8.h>
 #include <windows.h>
 
@@ -513,6 +514,20 @@ void shutdown() {
 }
 
 } // namespace retrocc::backends::dx8
+
+#else // !__has_include(<d3d8.h>)
+
+namespace retrocc::backends::dx8 {
+
+std::expected<void, std::string> install(render::Callbacks) {
+    return std::unexpected("DX8 backend skipped: d3d8.h not found (use LLVM-MinGW or d3d8to9)");
+}
+
+void shutdown() {}
+
+} // namespace retrocc::backends::dx8
+
+#endif // __has_include(<d3d8.h>)
 
 #ifndef RETROCC_MULTI_RENDER
 namespace retrocc::backends::render {
