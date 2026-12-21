@@ -4,7 +4,7 @@
 
 ← [README](../../README.md) · [Games](GAMES.md) · **Quickstart** · [Porting](PORTING.md) · [Tools](TOOLS.md) · [Theming](THEMING.md)
 
-This linear tutorial walks you from cloning the repository to seeing your first live subtitle line in a new game using a **Zero-C++ profile** (no C++ coding required).
+This linear tutorial walks you from cloning the repository to **catching your first audio hook and verifying that interception & rendering work** using a **Zero-C++ profile** (no C++ coding required). Once verified, you unpack the game's audio archives and feed them into the transcriber (`dict_tool.py build`).
 
 > **Tip:** Prefer a menu over CLI flags? Run `python tools/dict_tool.py` with no arguments to open an interactive bilingual (EN/RU) TUI covering `probe`, `init`, `build`, `align`, `fingerprint`, `check`, and `package`.
 
@@ -33,7 +33,7 @@ Point `dict_tool.py probe` at the game's `.exe` or installation folder:
 python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 ```
 
-Note four lines from the output:
+Note the key lines from the output:
 - **`Target`** — executable name and architecture (`x86` or `x64`).
 - **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`). In `CMakeLists.txt`, pass only the stem (`version`, `winmm`, or `dinput8`) **without** `_dll`.
 - **`Audio`** — detected audio API. Map it to the `HOOKS` token:
@@ -49,6 +49,7 @@ Note four lines from the output:
 
   *(If `probe` reports `Custom (FMOD)`, `Custom (BASS)`, or `not detected`, the Zero-C++ template won't capture audio automatically — you'll need a custom sensor in C++; see [PORTING.md](PORTING.md).)*
 - **`Movies`** — cutscene video extensions (e.g. `.ogv`, `.avi`, `.bik`), if any.
+- **`Archives` / `Unpack`** — save this for later: it tells you where the game's audio lives and which tool unpacks it (if it isn't a ZIP-based archive that `dict_tool.py build` reads directly).
 
 ---
 
@@ -147,12 +148,19 @@ Replace `<game_dir>` below with your actual game folder (for example, `C:\Games\
 2. Return to the game and press **`F10`** — RetroCC reloads `profile.ini`, `config.ini`, and `subtitles.tsv` without restarting.
 3. Replay the sound: your subtitle appears on screen, and a **new** green **`CRC`** row appears at the top of **`Audio Log`** (previous `MISS` rows stay in history).
 
-Your overlay is now verified — switch to `dict_tool.py build` in [TOOLS.md](TOOLS.md) to generate the full dictionary in bulk instead of adding lines one by one.
+## Next Steps (Building the Full Dictionary)
 
----
+Now that the audio hook and overlay are confirmed working, do **not** add lines one by one — process the whole game at once:
 
-## Next Steps
+1. **Find & unpack all game audio files** using the hint from Step 1's `Unpack` line (if the archive is `.zip`/`.crf`/`.pk3`/etc., `dict_tool.py build` reads it directly without unpacking).
+2. **Feed the audio folder/archive into the transcriber:**
+   ```powershell
+   python tools/dict_tool.py build "D:\ExtractedAudio" "<game_dir>\retrocc\lang\en" --lang en
+   ```
+   This batch-computes `CRC32`, durations, and 64-bit fingerprints and transcribes speech via Whisper (or any external CLI / HTTP ASR — see [TOOLS.md](TOOLS.md)).
+3. **Translate & polish:** edit column 8 (`text_ru`, used as target text for any language), align cutscene `.srt` files (`align`), validate (`check --fix`), and package (`package`).
 
-- **[TOOLS.md](TOOLS.md)** — automate dictionary creation, Whisper / external / HTTP ASR, `.srt` alignment, fingerprinting, validation, and release packaging via `dict_tool.py`.
+Further reading:
+- **[TOOLS.md](TOOLS.md)** — full CLI/TUI guide, Whisper GPU setup, external/HTTP ASR, `.srt` alignment, and packaging.
 - **[PORTING.md](PORTING.md)** — multi-tier matching (`CRC`/`ID`/`RES`/`FP`), priorities, cooldowns, `.srt` cutscenes, and hybrid C++ profiles.
 - **[THEMING.md](THEMING.md)** — full `config.ini` / `profile.ini` reference, custom fonts, speaker colors, and `OverlayHooks`.
