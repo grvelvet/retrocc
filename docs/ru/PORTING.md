@@ -67,6 +67,7 @@ ctest --preset x64
 3. Добавьте строку в `retrocc/lang/<lang>/subtitles.tsv` и нажмите **`F10`** для мгновенной проверки в игре.
 
 ### Вариант Б: Статический разбор ресурсов (`.pak`, `.wad`, `.grp`, `.zip`, `.bsa`, `.rff`, `.crf`)
+- **Сначала разведка движка и архивов:** запустите `python tools/dict_tool.py probe "<game_dir>"` — утилита распознаёт 40+ форматов игровых архивов (id Tech, Dark Engine, GoldSrc, Source, UE1–3, Lithtech, Build, Gamebryo/Creation, RenderWare, X-Ray, FMOD, Wwise и др.), проверяет, является ли `.pak` ZIP-архивом, и подсказывает распаковщик (`Unpack:`) либо возможность чтения напрямую в `dict_tool.py build`.
 - **Важен декодированный PCM:** `CRC32` в `subtitles.tsv` считается именно по **декодированным PCM-байтам**, попадающим в аудиобуфер (`alBufferData`, `IDirectSoundBuffer::Unlock`, `IXAudio2SourceVoice::SubmitSourceBuffer`, `waveOutWrite`), а не по сжатым `.ogg`/`.mp3` на диске.
 - **Многоуровневый поиск (`Dictionary::find_sound`):** `crc32` -> `sfx_id` -> `resource_name` (точный lowercase, затем имя файла без расширения) -> 64-битный аудио-отпечаток `fingerprint` (расстояние Хэмминга `<= 8` бит). При разных декодерах/ресемплинге опирайтесь на `sfx_id`/`resource_name` (`FallbackResolver`) или `fingerprint`.
 - **Единицы дистанции:** подберите `max_distance` в `profile.ini` или `config.ini` под масштаб мира игры (`0` отключает отсечение по расстоянию).

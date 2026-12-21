@@ -33,6 +33,19 @@ Point `dict_tool.py probe` at the game's `.exe` or installation folder:
 python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 ```
 
+Example output (shows detected architecture, proxy DLL, render/audio APIs, game archives with **engine & unpacker hints**, and cutscene formats):
+```text
+Target   : game.exe (x86)
+Proxy    : version.dll
+Render   : DX9
+Audio    : DirectSoundSensor
+Archives : .pak(3), .fsb(2)
+Unpack   : .fsb: FMOD audio bank (vgmstream / fsb_aud_extr) | .pak: id Tech 1/2 / GoldSrc / CryEngine (PakScape / QuickBMS)
+Movies   : .bik(12)
+Hint     : copy games/_template -> games/<game>, use proxy 'version_dll', build x86 with -DRETROCC_RENDER=auto
+```
+*(If `probe` detects a ZIP-based `.pak` or `.pk3`/`.pk4`/`.crf`/`.zip`/`.iwd`/`.gro`/`.hpk`/`.kpf`, it reports `dict_tool build reads directly` — no unpacker needed.)*
+
 Note the key lines from the output:
 - **`Target`** — executable name and architecture (`x86` or `x64`).
 - **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`). In `CMakeLists.txt`, pass only the stem (`version`, `winmm`, or `dinput8`) **without** `_dll`.

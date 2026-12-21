@@ -75,11 +75,16 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 ### Примеры запуска
 
 ```powershell
-# 1. Разведка папки игры и сборка каркаса словаря без нейросети
+# 1. Разведка папки игры (выводит Target, Proxy, Render, Audio, Archives/Unpack с движком и распаковщиком, Movies)
 python tools/dict_tool.py probe "C:\Games\MyGame"
+# probe знает 40+ форматов архивов и движков (id Tech, Dark Engine, GoldSrc, Source, Unreal 1-3,
+# Lithtech, Build, Gamebryo/Creation, RenderWare, Remedy, X-Ray, FMOD, Wwise, XACT, CRI и др.)
+# и автоматически проверяет, является ли .pak ZIP-архивом (тогда `dict_tool.py build` читает его напрямую).
+
+# 2. Сборка каркаса словаря без нейросети
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\ru" --asr none
 
-# 2. Валидация и автопочинка BOM/CRLF/пустых строк/пробелов в папке языка
+# 3. Валидация и автопочинка BOM/CRLF/пустых строк/пробелов в папке языка
 python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\ru" --fix
 ```
 

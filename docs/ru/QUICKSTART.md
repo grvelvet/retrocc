@@ -33,6 +33,19 @@
 python tools/dict_tool.py probe "C:\Games\MyGame\game.exe"
 ```
 
+Пример вывода (показывает разрядность, прокси-DLL, рендер/аудио API, игровые архивы с **подсказками по движку и распаковщику**, а также форматы роликов):
+```text
+Target   : game.exe (x86)
+Proxy    : version.dll
+Render   : DX9
+Audio    : DirectSoundSensor
+Archives : .pak(3), .fsb(2)
+Unpack   : .fsb: FMOD audio bank (vgmstream / fsb_aud_extr) | .pak: id Tech 1/2 / GoldSrc / CryEngine (PakScape / QuickBMS)
+Movies   : .bik(12)
+Hint     : copy games/_template -> games/<game>, use proxy 'version_dll', build x86 with -DRETROCC_RENDER=auto
+```
+*(Если `probe` распознаёт ZIP-совместимый `.pak`, либо `.pk3`/`.pk4`/`.crf`/`.zip`/`.iwd`/`.gro`/`.hpk`/`.kpf`, он пишет `dict_tool build reads directly` — распаковщик не нужен.)*
+
 Зафиксируйте ключевые строки из вывода:
 - **`Target`** — имя исполняемого файла и разрядность (`x86` или `x64`).
 - **`Proxy`** — какую системную DLL импортирует игра (`version.dll`, `winmm.dll` или `dinput8.dll`). В `CMakeLists.txt` указывайте короткое имя (`version`, `winmm` или `dinput8`) **без** `_dll`.

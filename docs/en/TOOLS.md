@@ -75,11 +75,16 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 ### Examples
 
 ```powershell
-# 1. Inspect a game folder and build a skeleton dictionary without running ASR
+# 1. Inspect a game folder (prints Target, Proxy, Render, Audio, Archives/Unpack engine hints, Movies)
 python tools/dict_tool.py probe "C:\Games\MyGame"
+# Note: probe recognizes 40+ archive formats across engines (id Tech, Dark Engine, GoldSrc, Source,
+# Unreal 1-3, Lithtech, Build, Gamebryo/Creation, RenderWare, Remedy, X-Ray, FMOD, Wwise, XACT, CRI, etc.)
+# and auto-checks whether .pak files are ZIP-based (readable directly by `dict_tool.py build`).
+
+# 2. Build a skeleton dictionary without running ASR
 python tools/dict_tool.py build "D:\ExtractedAudio" "C:\Games\MyGame\retrocc\lang\en" --asr none
 
-# 2. Validate and auto-fix BOM/CRLF/blank lines/spaces in a language directory
+# 3. Validate and auto-fix BOM/CRLF/blank lines/spaces in a language directory
 python tools/dict_tool.py check "C:\Games\MyGame\retrocc\lang\en" --fix
 ```
 
