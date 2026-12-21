@@ -135,7 +135,15 @@ class TestPackager(unittest.TestCase):
                 names = set(zf.namelist())
             self.assertIn("winmm.dll", names)
             self.assertIn("retrocc/PACK_VERSION", names)
+            self.assertIn("retrocc/README.txt", names)
+            self.assertNotIn("retrocc/README.md", names)
+            self.assertNotIn("retrocc/CHANGELOG.md", names)
             self.assertNotIn("retrocc/debug.log", names)
+            with zipfile.ZipFile(zp) as zf:
+                readme = zf.read("retrocc/README.txt").decode("utf-8")
+            self.assertIn("RetroCC - demo", readme)
+            self.assertIn("RetroCC v1.3.0 (Pack v2.1.0)", readme)
+            self.assertIn("Copy winmm.dll", readme)
 
 
 class TestPeProbe(unittest.TestCase):

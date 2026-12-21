@@ -49,6 +49,37 @@ def resolve_pack_version(game_dir: Path, pack_version_arg: str | None) -> str | 
     return None
 
 
+def render_pack_readme(
+    game_name: str,
+    engine_version: str,
+    dll_name: str,
+    pack_version: str | None = None,
+) -> str:
+    title = f"RetroCC - {game_name}"
+    rule = "=" * len(title)
+    ver_line = f"RetroCC v{engine_version}" + (f" (Pack v{pack_version})" if pack_version else "")
+    return (
+        f"{title}\n"
+        f"{rule}\n\n"
+        f"Subtitle overlay for {game_name} powered by {ver_line}.\n"
+        "Original game files are not modified.\n\n"
+        "Install\n"
+        "-------\n"
+        f"Copy {dll_name} and the retrocc/ folder into the game directory\n"
+        "next to the game executable.\n\n"
+        "Controls\n"
+        "--------\n"
+        "F8  - Open settings overlay (language, style, font scale, audio log).\n"
+        "F10 - Hot-reload profile.ini, config.ini, and subtitle dictionaries.\n\n"
+        "Uninstall\n"
+        "---------\n"
+        f"Delete {dll_name}, the retrocc/ folder, and retrocc.log from the game\n"
+        "directory.\n\n"
+        "Source & documentation:\n"
+        "https://github.com/grvelvet/retrocc\n"
+    )
+
+
 def package(
     repo_dir: Path,
     game_dir: Path,
@@ -83,12 +114,10 @@ def package(
                     zf.write(f, rel)
                     written.add(rel)
 
-        for doc in ("README.md", "CHANGELOG.md", "VERSION"):
-            p = repo_dir / doc
-            arc = f"retrocc/{doc}"
-            if p.exists() and arc not in written:
-                zf.write(p, arc)
-                written.add(arc)
+        readme_arc = "retrocc/README.txt"
+        if readme_arc not in written:
+            zf.writestr(readme_arc, render_pack_readme(game_name, engine_version, dll_path.name, pack_version))
+            written.add(readme_arc)
 
     print(f"Created {zip_path} ({zip_path.stat().st_size} bytes)")
     return zip_path

@@ -190,7 +190,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --spe
 
 ## 7. Release `.zip` Packaging (`dict_tool.py package`)
 
-**Purpose:** Builds a distributable `.zip` containing the proxy DLL, all files under `<game_dir>/retrocc/` (excluding `*.log`), plus `README.md`, `CHANGELOG.md`, and `VERSION` under `retrocc/`.
+**Purpose:** Builds a distributable `.zip` containing the proxy DLL, all files under `<game_dir>/retrocc/` (excluding `*.log`), and a plain-text English `retrocc/README.txt` stub (generated automatically with the game name, DLL name, engine version, and optional pack version if `<game_dir>/retrocc/README.txt` does not already exist).
 
 **Output filename:**
 - `<out_dir>/<game>-v<pack>_RetroCC-v<engine>.zip` if `--pack-version` or `<game_dir>/retrocc/PACK_VERSION` is present;

@@ -190,7 +190,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --spe
 
 ## 7. Упаковка релизного `.zip` (`dict_tool.py package`)
 
-**Назначение:** собирает готовый архив релиза: прокси-DLL в корень `.zip`, все файлы из `<game_dir>/retrocc/` (кроме `*.log`), а также `README.md`, `CHANGELOG.md` и `VERSION` в `retrocc/`.
+**Назначение:** собирает готовый архив релиза: прокси-DLL в корень `.zip`, все файлы из `<game_dir>/retrocc/` (кроме `*.log`) и краткий текстовый `retrocc/README.txt` на английском (генерируется автоматически с именем игры, DLL, версией движка и пака, если в `<game_dir>/retrocc/README.txt` ещё нет своего файла).
 
 **Имя выходного архива:**
 - `<out_dir>/<game>-v<pack>_RetroCC-v<engine>.zip`, если задан `--pack-version` или существует `<game_dir>/retrocc/PACK_VERSION`;
