@@ -11,17 +11,30 @@ from pathlib import Path
 def resolve_dll(repo_dir: Path, game_name: str, dll_arg: Path | None) -> Path:
     if dll_arg is not None:
         return dll_arg
-    build_dirs = (
-        repo_dir / f"build_x64_{game_name}",
-        repo_dir / f"build_x86_{game_name}",
-        repo_dir / "build_x64",
-        repo_dir / "build_x86",
-    )
-    for bdir in build_dirs:
-        for dll_name in ("version.dll", "winmm.dll", "dinput8.dll"):
-            candidate = bdir / dll_name
-            if candidate.exists():
-                return candidate
+    dll_names = ("version.dll", "winmm.dll", "dinput8.dll")
+    x64_hits: list[Path] = []
+    x86_hits: list[Path] = []
+    for bdir in (repo_dir / "build_x64", repo_dir / "build_x64" / "Release"):
+        for dll_name in dll_names:
+            cand = bdir / dll_name
+            if cand.exists():
+                x64_hits.append(cand)
+    for bdir in (repo_dir / "build_x86", repo_dir / "build_x86" / "Release"):
+        for dll_name in dll_names:
+            cand = bdir / dll_name
+            if cand.exists():
+                x86_hits.append(cand)
+    if x64_hits and x86_hits:
+        raise ValueError(
+            "Both build_x64 and build_x86 contain proxy DLLs; pass --dll explicitly to avoid packing the wrong bitness."
+        )
+    all_hits = x64_hits or x86_hits
+    if len(all_hits) > 1:
+        raise ValueError(
+            f"Multiple proxy DLLs found ({', '.join(str(p) for p in all_hits)}); pass --dll explicitly."
+        )
+    if all_hits:
+        return all_hits[0]
     return repo_dir / "build_x64" / "version.dll"
 
 
@@ -89,6 +102,6 @@ def cmd_package(args: argparse.Namespace) -> int:
     try:
         package(repo, game_dir, args.game_name, out_dir, dll, args.pack_version)
         return 0
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

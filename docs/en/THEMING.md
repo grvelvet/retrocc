@@ -2,7 +2,7 @@
 
 *Language / Язык: **English** | [Русский](../ru/THEMING.md)*
 
-← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · [Tools](TOOLS.md) · **Theming**
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · [Tools](TOOLS.md) · **Theming** · [Reference](REFERENCE.md)
 
 ## Contents
 - [1. INI-Based Theming (`profile.ini` / `config.ini`)](#1-ini-based-theming-profileini--configini)
@@ -69,7 +69,7 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `enable_announcer = 1` — announcer/PA voiceovers (`priority == 3`, `1` | `0`)
 - `enable_cc = 1` — `[CC]` sound captions (`1` | `0`)
 - `cc_position = inline` — `[CC]` placement (`inline` | `top_center` | `top_left` | `top_right`)
-- `enable_directional = 1` — directional arrows `◄` / `►` (`1` | `0`; experimental, hidden from `F8`, `U+25C4`/`U+25BA` not yet in `kGlyphRanges`)
+- `enable_directional = 1` — directional arrows `◄` / `►` (`1` | `0`; experimental, hidden from `F8`; glyphs `U+25C4`/`U+25BA` are included in `kGlyphRanges`)
 - `enable_hud_pickups = 1` — HUD pickup alerts (`1` | `0`)
 - `tail_ms = 1200` — extra display time after audio duration in ms (`0` .. `5000`)
 

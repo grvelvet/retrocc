@@ -163,6 +163,8 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
         0x0400, 0x052F,
         0x2010, 0x203A,
         0x2116, 0x2116,
+        0x25BA, 0x25BA, // ► directional caption arrow
+        0x25C4, 0x25C4, // ◄ directional caption arrow
         0,
     };
 

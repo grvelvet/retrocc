@@ -214,7 +214,7 @@ constexpr std::array kFields{
 
     // [Debug]
     make_bool("Debug", "log_unmatched_crc", &Config::log_unmatched_crc, false, false,
-              "Dump unknown audio CRC32 to logs/ (1 = on, 0 = off)"),
+              "Dump unknown audio CRC32 to retrocc.log (1 = on, 0 = off)"),
     make_bool("Debug", "mouse_debug_log", &Config::mouse_debug_log, false, false,
               "Log F8 mouse capture diagnostics (1 = on, 0 = off)"),
 };

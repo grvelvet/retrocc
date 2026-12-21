@@ -8,7 +8,13 @@
 - **Documentation overhaul (Diátaxis layout):**
   - Split `README.md` (EN) and `README.ru.md` (RU), moved built-in games list and player install/troubleshooting into `docs/{en,ru}/GAMES.md`, and moved full CMake build instructions into `docs/{en,ru}/PORTING.md`.
   - Added `docs/{en,ru}/QUICKSTART.md` (10-minute Zero-C++ tutorial) and `docs/{en,ru}/TOOLS.md` (complete CLI/TUI, ASR, `.srt`, fingerprinting, and `scripts/` reference).
+  - Extracted compact `docs/{en,ru}/REFERENCE.md` (runtime layout, TSV/`.srt` schemas, TTL math, priorities, cooldowns, glyph ranges, `[Profile]` keys), added `CONTRIBUTING.md` and `.github/workflows/ci.yml`, and added a Linux/Proton `WINEDLLOVERRIDES` note in `GAMES.md`.
   - Reorganized agent context docs under `docs/agents/` (`ARCHITECTURE_RULES.md`, `CODE_MAP.md`), added self-documenting comments to `games/_template/`, and updated `tools/requirements.txt`.
+- **Tooling, UI & CI hardening:**
+  - Fixed `pe_probe.py` to scan DLLs in common subdirectories (`bin`, `system`, `win32`, `x64`, `x86`, `engine`) and output `PROXY <stem>` without `_dll` in `Hint:`.
+  - Fixed `packager.py` to remove obsolete `build_<arch>_<game>` paths and fail loudly if both `build_x64` and `build_x86` (or multiple DLLs) exist without `--dll`.
+  - Expanded EN/RU hallucination substring filtering in `dict_tool.py`, added `prompt`/`device`/`batch_size`/`min_speech_sec` prompts in TUI `build`, and switched `check_isolation.py` to dynamic `games/*/` discovery.
+  - Added `tests/test_tools.py` (stdlib `unittest`), upfront `git`/`clang++` checks in `build.bat`, `U+25BA`/`U+25C4` arrows in `kGlyphRanges` (`overlay_ui.cpp`), and fixed `log_unmatched_crc` comment in `config.cpp`.
 
 ## v1.3.0 — 2026-12-14
 - **Zero-C++ game profiles & `profile.ini`:**

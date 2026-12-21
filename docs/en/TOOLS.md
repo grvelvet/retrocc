@@ -2,7 +2,7 @@
 
 *Language / Язык: **English** | [Русский](../ru/TOOLS.md)*
 
-← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · **Tools** · [Theming](THEMING.md)
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · [Porting](PORTING.md) · **Tools** · [Theming](THEMING.md) · [Reference](REFERENCE.md)
 
 ## Contents
 - [1. Modder Pipeline Overview](#1-modder-pipeline-overview)
@@ -46,13 +46,13 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 
 ## 2. `tools/dict_tool.py` — Unified CLI & TUI
 
-**Interactive TUI:** Running `python tools/dict_tool.py` with no arguments (or `python tools/dict_tool.py tui`) opens a bilingual RU/EN terminal menu covering all 7 workflows (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). Locale is auto-detected from `RETROCC_LANG`, `LC_ALL`, `LANG`, or Windows UI language.
+**Interactive TUI:** Running `python tools/dict_tool.py` with no arguments (or `python tools/dict_tool.py tui`) opens a bilingual RU/EN terminal menu covering all 7 workflows (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). For `build`, the TUI also prompts for optional `prompt`, `min_speech_sec`, and (for built-in Whisper) `device` / `batch_size`. Locale is auto-detected from `RETROCC_LANG`, `LC_ALL`, `LANG`, or Windows UI language.
 
 ### Subcommands Overview
 
 | Subcommand | Arguments / Key Flags | Description |
 | --- | --- | --- |
-| `probe` | `<target>` | Inspect `.exe` or game folder: architecture (`x86`/`x64`), static & delay-load imports, sibling `.dll`s, proxy candidates (note: use `version`/`winmm`/`dinput8` without `_dll` in `CMakeLists.txt` `PROXY`), render/audio APIs, 40+ archive hints, and movies. |
+| `probe` | `<target>` | Inspect `.exe` or game folder: architecture (`x86`/`x64`), static & delay-load imports, local `.dll`s (root plus common subdirs `bin`/`system`/`win32`/`x64`/`x86`/`engine`), proxy candidates (`Hint:` outputs `PROXY <stem>` directly), render/audio APIs, 40+ archive hints, and movies. |
 | `init` | `<out_dir>` | Create starter `speakers.tsv`, `subtitles.tsv`, `ui.tsv`, and `docs.tsv` (skips existing files). |
 | `build` | `<audio_src> <out_dir>` | Scan audio folder or ZIP-based archive (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, or `PK\x03\x04`), compute PCM `crc32_u8` + 64-bit `fingerprint`, run ASR, merge safely into `subtitles.tsv` (backing up to `subtitles.tsv.bak`), update `speakers.tsv`, and validate. |
 | | `--model <name>` | Built-in Whisper model or HTTP API `model` field (`tiny`/`base`/`small`/`medium`/`large-v3`; default: `base`). |
@@ -119,7 +119,7 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\en" --asr "ht
 ```
 
 ### Post-Processing Checklist (After ASR)
-- **Hallucinations:** `dict_tool.py` automatically drops common empty/YouTube artifacts (`you`, `thank you`, `thanks for watching`, `bye`, `subtitles by`, `amara.org`, 1-character outputs), but short grunts, music stingers, or static can still produce false words — review rows with short `duration_sec` (`< 1.0 s`).
+- **Hallucinations:** `dict_tool.py` automatically drops common empty/YouTube artifacts (both EN and RU exact strings and substrings such as `thank you for watching`, `please subscribe`, `subtitles by`, `amara.org`, `see you in the next`, `субтитры сделал`, `спасибо за просмотр`, `подписывайтесь на канал`, `продолжение следует`, `редактор субтитров`, plus 1-character outputs), but short grunts, music stingers, or static can still produce false words — review rows with short `duration_sec` (`< 1.0 s`).
 - **Non-verbal audio & loops:** remove or convert player footsteps, coughs, weapon swings, and `*lp` ambient loops into concise `[CC]` cues (`speaker = CC`, `priority = 1`).
 - **Speaker IDs & priorities:** verify `speakers.tsv` labels/colors and adjust story/NPC/enemy priorities (`8–10` / `5–7` / `2`) before final validation.
 
@@ -200,7 +200,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --spe
 | --- | --- | --- |
 | `--game-dir` | *(required)* | Game directory containing `retrocc/`. |
 | `--game-name` | *(required)* | Profile/package identifier (e.g. `my_game`). |
-| `--dll` | auto-detect | Explicit path to built proxy DLL (e.g. `build_x86\winmm.dll`). **Always pass `--dll` explicitly** if you have both `build_x64/` and `build_x86/` — auto-detect checks `build_x64/` before `build_x86/` and may pack the wrong bitness. |
+| `--dll` | auto-detect | Explicit path to built proxy DLL (e.g. `build_x86\winmm.dll`). Auto-detect checks `build_x64/` (`build_x64/Release/`) and `build_x86/` (`build_x86/Release/`); if both architectures or multiple DLLs are found, it aborts with an error asking for `--dll`. |
 | `--pack-version` | `retrocc/PACK_VERSION` | Override subtitle pack version string. |
 | `--out-dir` | `<repo>/dist` | Output folder for the `.zip` archive. |
 | `--repo` | repo root | Path to RetroCC repository root. |
@@ -215,9 +215,9 @@ python tools/dict_tool.py package --game-dir "C:\Games\MyGame" --game-name my_ga
 
 ## 8. `tools/check_isolation.py` — Layer Isolation Audit
 
-**Purpose:** Standalone developer/CI guard that scans `src/core/` (`.hpp`, `.h`, `.cpp`) for forbidden game-specific tokens (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) and scans `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`) for cross-game references.
+**Purpose:** Standalone developer/CI guard that scans `src/core/` (`.hpp`, `.h`, `.cpp`) for dynamically discovered `games/*/` profile names (excluding `_*`) plus legacy tokens (`caleb`, `garrett`, `hl2`, `half-life`), and scans `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`) for cross-game references.
 
-**Dependencies:** Python stdlib only.
+**Dependencies:** Python stdlib only. Python tool behavior is covered by `tests/test_tools.py` (`python -B -m unittest discover -s tests -v`).
 
 ```powershell
 python -B tools/check_isolation.py

@@ -55,7 +55,25 @@ HALLUCINATIONS = {
     "", ".", "..", "...", "you", "you.", "thank you", "thank you.",
     "thanks for watching", "thanks for watching.", "bye", "bye.",
     "subtitles by", "amara.org",
+    "спасибо", "спасибо.", "пока", "пока.",
 }
+
+HALLUCINATION_SUBSTRINGS = (
+    "thank you for watching",
+    "thanks for watching",
+    "please subscribe",
+    "subscribe to my channel",
+    "subtitles by",
+    "amara.org",
+    "see you in the next",
+    "субтитры сделал",
+    "субтитры создавал",
+    "субтитры подготовил",
+    "спасибо за просмотр",
+    "подписывайтесь на канал",
+    "продолжение следует",
+    "редактор субтитров",
+)
 
 
 def add_nvidia_dll_dirs() -> None:
@@ -82,6 +100,8 @@ def is_placeholder(val: str) -> bool:
 def is_hallucination(text: str) -> bool:
     t = clean_text_cell(text).lower()
     if t in HALLUCINATIONS:
+        return True
+    if any(sub in t for sub in HALLUCINATION_SUBSTRINGS):
         return True
     if len(t) <= 1:
         return True

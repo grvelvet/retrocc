@@ -2,7 +2,7 @@
 
 *Язык / Language: [English](../en/THEMING.md) | **Русский***
 
-← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · [Инструменты](TOOLS.md) · **Темы**
+← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · [Инструменты](TOOLS.md) · **Темы** · [Справочник](REFERENCE.md)
 
 ## Содержание
 - [1. Настройка темы через `profile.ini` / `config.ini` (без C++)](#1-настройка-темы-через-profileini--configini-без-c)
@@ -69,7 +69,7 @@
 - `enable_announcer = 1` — реплики диктора/объявлений (`priority == 3`, `1` | `0`)
 - `enable_cc = 1` — звуковые эффекты `[CC]` (`1` | `0`)
 - `cc_position = inline` — позиция `[CC]` (`inline` | `top_center` | `top_left` | `top_right`)
-- `enable_directional = 1` — стрелки направления `◄` / `►` (`1` | `0`; экспериментально, скрыто из `F8`, глифы `U+25C4`/`U+25BA` пока не в `kGlyphRanges`)
+- `enable_directional = 1` — стрелки направления `◄` / `►` (`1` | `0`; экспериментально, скрыто из `F8`; глифы `U+25C4`/`U+25BA` включены в `kGlyphRanges`)
 - `enable_hud_pickups = 1` — HUD-уведомления о подборе (`1` | `0`)
 - `tail_ms = 1200` — добавка к длительности показа после окончания фразы в мс (`0` .. `5000`)
 

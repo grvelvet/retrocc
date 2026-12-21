@@ -2,7 +2,7 @@
 
 *Язык / Language: [English](../en/TOOLS.md) | **Русский***
 
-← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · **Инструменты** · [Темы](THEMING.md)
+← [README](../../README.ru.md) · [Игры](GAMES.md) · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · **Инструменты** · [Темы](THEMING.md) · [Справочник](REFERENCE.md)
 
 ## Содержание
 - [1. Схема пайплайна моддера](#1-схема-пайплайна-моддера)
@@ -46,13 +46,13 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 
 ## 2. `tools/dict_tool.py` — единый CLI и TUI
 
-**Интерактивный TUI:** запуск `python tools/dict_tool.py` без аргументов (или `python tools/dict_tool.py tui`) открывает двуязычное консольное меню RU/EN со всеми 7 сценариями (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). Язык определяется автоматически через `RETROCC_LANG`, `LC_ALL`, `LANG` или язык Windows.
+**Интерактивный TUI:** запуск `python tools/dict_tool.py` без аргументов (или `python tools/dict_tool.py tui`) открывает двуязычное консольное меню RU/EN со всеми 7 сценариями (`probe`, `build`, `align`, `fingerprint`, `check`, `init`, `package`). В режиме `build` меню также спрашивает опциональные `prompt`, `min_speech_sec` и (для встроенного Whisper) `device` / `batch_size`. Язык определяется автоматически через `RETROCC_LANG`, `LC_ALL`, `LANG` или язык Windows.
 
 ### Обзор подкоманд
 
 | Подкоманда | Аргументы / ключевые флаги | Описание |
 | --- | --- | --- |
-| `probe` | `<target>` | Разведка `.exe` или папки игры: разрядность (`x86`/`x64`), статические и delay-load импорты, соседние `.dll`, подходящие прокси (в `CMakeLists.txt` `PROXY` указывайте `version`/`winmm`/`dinput8` без `_dll`), рендер/аудио API, подсказки по 40+ форматам архивов и видеоролики. |
+| `probe` | `<target>` | Разведка `.exe` или папки игры: разрядность (`x86`/`x64`), статические и delay-load импорты, локальные `.dll` (в корне и типичных подпапках `bin`/`system`/`win32`/`x64`/`x86`/`engine`), подходящие прокси (в `Hint:` сразу выводится `PROXY <stem>`), рендер/аудио API, подсказки по 40+ форматам архивов и видеоролики. |
 | `init` | `<out_dir>` | Создать стартовые `speakers.tsv`, `subtitles.tsv`, `ui.tsv` и `docs.tsv` (существующие файлы не перезаписывает). |
 | `build` | `<audio_src> <out_dir>` | Просканировать папку со звуками или ZIP-архив (`.zip`, `.crf`, `.pk3`, `.pk4`, `.iwd`, `.gro`, `.hpk`, `.kpf`, `PK\x03\x04`), посчитать `crc32_u8` PCM и 64-битный `fingerprint`, прогнать ASR, слить с `subtitles.tsv` (с бэкапом `subtitles.tsv.bak`), обновить `speakers.tsv` и провалидировать. |
 | | `--model <name>` | Модель встроенного Whisper или поле `model` для HTTP API (`tiny`/`base`/`small`/`medium`/`large-v3`; по умолчанию `base`). |
@@ -119,7 +119,7 @@ python tools/dict_tool.py build D:\Sounds "<game_dir>\retrocc\lang\ru" --asr "ht
 ```
 
 ### Памятка по постобработке после ASR
-- **Чистка галлюцинаций:** `dict_tool.py` автоматически отбрасывает частые артефакты (`you`, `thank you`, `thanks for watching`, `bye`, `subtitles by`, `amara.org`, однобуквенный шум), но на коротких вздохах, криках и помехах модель всё равно может «додумать» слова — проверьте строки с короткой длительностью (`duration_sec < 1.0`).
+- **Чистка галлюцинаций:** `dict_tool.py` автоматически отбрасывает частые пустые и YouTube-артефакты (EN и RU фразы и подстроки: `thank you for watching`, `please subscribe`, `subtitles by`, `amara.org`, `see you in the next`, `субтитры сделал`, `спасибо за просмотр`, `подписывайтесь на канал`, `продолжение следует`, `редактор субтитров`, плюс однобуквенный шум), но на коротких вздохах, криках и помехах модель всё равно может «додумать» слова — проверьте строки с короткой длительностью (`duration_sec < 1.0`).
 - **Вздохи, шаги и шумы:** уберите или переведите шаги игрока, кашель, взмахи оружием и зацикленный эмбиент (`*lp`) в лаконичные `[CC]`-ремарки (`speaker = CC`, `priority = 1`).
 - **Спикеры и приоритеты:** сверьте `speakers.tsv` (имена и цвета) и расставьте приоритеты (`8–10` сюжет, `5–7` NPC, `2` враги) перед финальной валидацией.
 
@@ -200,7 +200,7 @@ python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --spe
 | --- | --- | --- |
 | `--game-dir` | *(обязат.)* | Папка игры, содержащая `retrocc/`. |
 | `--game-name` | *(обязат.)* | Имя профиля/пака (например, `my_game`). |
-| `--dll` | автопоиск | Явный путь к собранной прокси-DLL (например, `build_x86\winmm.dll`). **Всегда указывайте `--dll` явно**, если у вас есть и `build_x64/`, и `build_x86/` — автопоиск проверяет `build_x64/` раньше `build_x86/` и может упаковать DLL не той разрядности. |
+| `--dll` | автопоиск | Явный путь к собранной прокси-DLL (например, `build_x86\winmm.dll`). Автопоиск проверяет `build_x64/` (`build_x64/Release/`) и `build_x86/` (`build_x86/Release/`); если найдены обе разрядности или несколько DLL, команда завершится с ошибкой и попросит указать `--dll`. |
 | `--pack-version` | `retrocc/PACK_VERSION` | Переопределить версию пака субтитров. |
 | `--out-dir` | `<repo>/dist` | Папка назначения для `.zip`. |
 | `--repo` | корень репо | Путь к корню репозитория RetroCC. |
@@ -215,9 +215,9 @@ python tools/dict_tool.py package --game-dir "C:\Games\MyGame" --game-name my_ga
 
 ## 8. `tools/check_isolation.py` — проверка изоляции слоёв
 
-**Назначение:** отдельный скрипт для разработчиков и CI: ищет запрещённые игровые токены (`blood_fs`, `thief_gold`, `manhunt`, `caleb`, `garrett`, `hl2`, `half-life`) в `src/core/` (`.hpp`, `.h`, `.cpp`) и перекрёстные ссылки между играми в `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`).
+**Назначение:** отдельный скрипт для разработчиков и CI: динамически собирает имена профилей из `games/*/` (кроме `_*`) плюс legacy-токены (`caleb`, `garrett`, `hl2`, `half-life`), ищет их в `src/core/` (`.hpp`, `.h`, `.cpp`) и проверяет `games/<game>/` (`.hpp`, `.h`, `.cpp`, `.txt`) на перекрёстные ссылки между играми.
 
-**Зависимости:** только стандартная библиотека Python.
+**Зависимости:** только стандартная библиотека Python. Поведение Python-инструментов покрыто тестами `tests/test_tools.py` (`python -B -m unittest discover -s tests -v`).
 
 ```powershell
 python -B tools/check_isolation.py

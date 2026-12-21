@@ -76,6 +76,10 @@ TUI_STRINGS: dict[str, dict[str, str]] = {
         "w_params": "Параметры распознавания",
         "w_lang": "Язык озвучки",
         "speaker_in": "Спикер по умолчанию (Enter = авто по папке)",
+        "prompt_in": "Подсказка Whisper (имена, термины; Enter = пусто)",
+        "device_in": "Устройство Whisper (auto / cuda / cpu)",
+        "batch_in": "Batch size (Enter = 1)",
+        "min_speech_in": "Мин. длит. речи в сек (Enter = 0.45)",
         "chk_sub": "Проверка / автопочинка словаря",
         "chk_in": "Папка с subtitles.tsv",
         "chk_mode": "Режим проверки",
@@ -136,6 +140,10 @@ TUI_STRINGS: dict[str, dict[str, str]] = {
         "w_params": "Recognition settings",
         "w_lang": "Spoken audio language",
         "speaker_in": "Default speaker (Enter = infer from folder)",
+        "prompt_in": "Whisper initial_prompt (names, terms; Enter = empty)",
+        "device_in": "Whisper device (auto / cuda / cpu)",
+        "batch_in": "Batch size (Enter = 1)",
+        "min_speech_in": "Min speech sec (Enter = 0.45)",
         "chk_sub": "Validate / fix dictionary",
         "chk_in": "Folder containing subtitles.tsv",
         "chk_mode": "Check mode",
@@ -345,6 +353,25 @@ def run_tui(
                     tui_header(vt, lang, s["w_params"])
                     lang_val = tui_prompt(lang, s["w_lang"], "en") or "en"
                 speaker_val = tui_prompt(lang, s["speaker_in"], "") or ""
+                device_val = "auto"
+                batch_val = 1
+                prompt_val = ""
+                min_speech_val = 0.45
+                if asr_choice != 1:
+                    prompt_val = tui_prompt(lang, s["prompt_in"], "") or ""
+                    if asr_choice == 0:
+                        dv = (tui_prompt(lang, s["device_in"], "auto") or "auto").lower()
+                        device_val = dv if dv in ("auto", "cuda", "cpu") else "auto"
+                        bs_raw = tui_prompt(lang, s["batch_in"], "1") or "1"
+                        try:
+                            batch_val = max(1, int(bs_raw))
+                        except ValueError:
+                            batch_val = 1
+                    ms_raw = tui_prompt(lang, s["min_speech_in"], "0.45") or "0.45"
+                    try:
+                        min_speech_val = max(0.0, float(ms_raw))
+                    except ValueError:
+                        min_speech_val = 0.45
                 ns = argparse.Namespace(
                     audio_src=audio_src,
                     out_dir=out_dir,
@@ -352,10 +379,11 @@ def run_tui(
                     lang=lang_val,
                     speaker=speaker_val,
                     asr=asr_val,
-                    device="auto",
-                    batch_size=1,
-                    prompt="",
-                    min_speech_sec=0.45,
+                    device=device_val,
+                    batch_size=batch_val,
+                    prompt=prompt_val,
+                    min_speech_sec=min_speech_val,
+                    retranscribe=False,
                     asr_cmd="",
                     asr_batch_cmd="",
                     asr_url="",

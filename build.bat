@@ -15,24 +15,37 @@ if "%RENDER%"=="" set "RENDER=auto"
 if /i "%PRESET%"=="x64" (
     set "OUT_DIR=build_x64"
     set "NEED_NINJA=1"
+    set "NEED_CXX=x86_64-w64-mingw32-clang++"
 ) else if /i "%PRESET%"=="x86" (
     set "OUT_DIR=build_x86"
     set "NEED_NINJA=1"
+    set "NEED_CXX=i686-w64-mingw32-clang++"
 ) else if /i "%PRESET%"=="x64-msvc" (
     set "OUT_DIR=build_x64\Release"
     set "NEED_NINJA=0"
+    set "NEED_CXX="
 ) else if /i "%PRESET%"=="x86-msvc" (
     set "OUT_DIR=build_x86\Release"
     set "NEED_NINJA=0"
+    set "NEED_CXX="
 ) else (
     echo [ERROR] Unknown preset: "%PRESET%"
     goto :usage
 )
 
+set "WINGET_HINT=winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git Python.Python.3.13"
+
 where cmake >nul 2>&1
 if errorlevel 1 (
     echo [ERROR] cmake not found in PATH.
-    echo Install toolchain: winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+    echo Install toolchain: %WINGET_HINT%
+    exit /b 1
+)
+
+where git >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] git not found in PATH ^(needed by CMake FetchContent^).
+    echo Install toolchain: %WINGET_HINT%
     exit /b 1
 )
 
@@ -40,7 +53,16 @@ if "%NEED_NINJA%"=="1" (
     where ninja >nul 2>&1
     if errorlevel 1 (
         echo [ERROR] ninja not found in PATH.
-        echo Install toolchain: winget install Kitware.CMake Ninja-build.Ninja MartinStorsjo.LLVM-MinGW.UCRT Git.Git
+        echo Install toolchain: %WINGET_HINT%
+        exit /b 1
+    )
+)
+
+if not "%NEED_CXX%"=="" (
+    where %NEED_CXX% >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] %NEED_CXX% not found in PATH.
+        echo Install LLVM-MinGW or use x64-msvc / x86-msvc preset: %WINGET_HINT%
         exit /b 1
     )
 )

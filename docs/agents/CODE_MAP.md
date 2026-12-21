@@ -10,10 +10,12 @@ Compact architectural reference for porting **RetroCC** (`v1.3.0`, C++23) to new
 RetroCC/
 ├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
 ├── CMakePresets.json / build.bat    # Build/test presets (x64, x86, x64-msvc, x86-msvc) and one-command Windows wrapper
+├── .github/workflows/ci.yml         # Windows CI matrix (x64-msvc/x86-msvc build, ctest, check_isolation, test_tools)
+├── CONTRIBUTING.md                  # Contributor guidelines and verification checks
 ├── README.md / README.ru.md         # Project overview and documentation index (EN / RU)
 ├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
 ├── docs/
-│   ├── en/ & ru/                    # User/modder guides (`GAMES.md`, `QUICKSTART.md`, `PORTING.md`, `TOOLS.md`, `THEMING.md`)
+│   ├── en/ & ru/                    # User/modder guides (`GAMES.md`, `QUICKSTART.md`, `PORTING.md`, `TOOLS.md`, `THEMING.md`, `REFERENCE.md`)
 │   └── agents/                      # Agent context docs (`ARCHITECTURE_RULES.md`, `CODE_MAP.md`)
 ├── src/                             # Engine source tree (core + platform/render/audio backends)
 │   ├── core/                        # Game-agnostic engine core (no SafetyHook, GAPI, or audio API headers)
@@ -35,7 +37,8 @@ RetroCC/
 ├── scripts/
 │   └── thief_gold/                  # Game-specific offline extraction/transcription scripts (kept out of C++ profiles)
 ├── tests/
-│   └── core_tests.cpp               # CTest suite: Dictionary, SubtitleManager, SrtPlayer, DocManager, EventBus, ProfileHost shutdown, FallbackResolver, profile.ini/preset.ini, input_capture_logic
+│   ├── core_tests.cpp               # CTest suite: Dictionary, SubtitleManager, SrtPlayer, DocManager, EventBus, ProfileHost shutdown, FallbackResolver, profile.ini/preset.ini, input_capture_logic
+│   └── test_tools.py                # Python stdlib unittest suite for dict_tool.py, tools/lib/*, and check_isolation.py
 └── tools/
     ├── dict_tool.py                 # Unified modder CLI/TUI: probe, init, build (audio/archive + Whisper/ASR + merge), align, fingerprint, check (--fix), package, tui
     ├── check_isolation.py           # Standalone CI guard: verifies zero game-specific leakage in core/ and cross-game isolation in games/
@@ -77,7 +80,7 @@ RetroCC/
 - `sfx_id`: engine numeric sound ID (optional)
 - `resource_name`: filename or symbolic ID (optional; matched case-insensitively and by stem)
 - `source_id`: opaque channel/source handle used by `AudioEvent::Kind::Stop`
-- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core, hidden from `F8` UI while 3D pan across games is unreliable and `U+25C4`/`U+25BA` are not yet in `kGlyphRanges`)
+- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable)
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
 Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).

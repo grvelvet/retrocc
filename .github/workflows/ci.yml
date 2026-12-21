@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [x64-msvc, x86-msvc]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Configure (${{ matrix.preset }})
+        run: cmake --preset ${{ matrix.preset }} -DRETROCC_GAME=_template -DRETROCC_RENDER=auto
+
+      - name: Build (${{ matrix.preset }})
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: CTest (${{ matrix.preset }})
+        run: ctest --preset ${{ matrix.preset }}
+
+      - name: Python isolation & tool tests
+        if: matrix.preset == 'x64-msvc'
+        run: |
+          python -B tools/check_isolation.py
+          python -B -m unittest discover -s tests -v

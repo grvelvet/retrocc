@@ -2,7 +2,7 @@
 
 *Language / Язык: **English** | [Русский](../ru/QUICKSTART.md)*
 
-← [README](../../README.md) · [Games](GAMES.md) · **Quickstart** · [Porting](PORTING.md) · [Tools](TOOLS.md) · [Theming](THEMING.md)
+← [README](../../README.md) · [Games](GAMES.md) · **Quickstart** · [Porting](PORTING.md) · [Tools](TOOLS.md) · [Theming](THEMING.md) · [Reference](REFERENCE.md)
 
 This linear tutorial walks you from cloning the repository to **catching your first audio hook and verifying that interception & rendering work** using a **Zero-C++ profile** (no C++ coding required). Once verified, you unpack the game's audio archives and feed them into the transcriber (`dict_tool.py build`).
 
@@ -42,13 +42,13 @@ Audio    : DirectSoundSensor
 Archives : .pak(3), .fsb(2)
 Unpack   : .fsb: FMOD audio bank (vgmstream / fsb_aud_extr) | .pak: id Tech 1/2 / GoldSrc / CryEngine (PakScape / QuickBMS)
 Movies   : .bik(12)
-Hint     : copy games/_template -> games/<game>, use proxy 'version_dll', build x86 with -DRETROCC_RENDER=auto
+Hint     : copy games/_template -> games/<game>, PROXY version, build x86 (.\build.bat x86 <game>)
 ```
 *(If `probe` detects a ZIP-based `.pak` or `.pk3`/`.pk4`/`.crf`/`.zip`/`.iwd`/`.gro`/`.hpk`/`.kpf`, it reports `dict_tool build reads directly` — no unpacker needed.)*
 
 Note the key lines from the output:
 - **`Target`** — executable name and architecture (`x86` or `x64`).
-- **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`). In `CMakeLists.txt`, pass only the stem (`version`, `winmm`, or `dinput8`) **without** `_dll`.
+- **`Proxy`** — which system DLL the game imports (`version.dll`, `winmm.dll`, or `dinput8.dll`). In `CMakeLists.txt`, pass the stem shown in `Hint` (`version`, `winmm`, or `dinput8`).
 - **`Audio`** — detected audio API. Map it to the `HOOKS` token:
 
   | `probe` Output | `HOOKS` Token |

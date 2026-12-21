@@ -2,19 +2,17 @@
 
 *Language / Язык: **English** | [Русский](../ru/PORTING.md)*
 
-← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · **Porting** · [Tools](TOOLS.md) · [Theming](THEMING.md)
+← [README](../../README.md) · [Games](GAMES.md) · [Quickstart](QUICKSTART.md) · **Porting** · [Tools](TOOLS.md) · [Theming](THEMING.md) · [Reference](REFERENCE.md)
 
 > Looking for a 10-minute step-by-step tutorial? Start with [QUICKSTART.md](QUICKSTART.md).
 
 ## Contents
 - [Building from Source (`x64` / `x86`)](#building-from-source-x64--x86)
 - [1. Audio Discovery, Matching & Pitfalls](#1-audio-discovery-matching--pitfalls)
-  - [1.1. Reading Time (TTL), Priorities, Cooldowns & `[CC]`](#11-reading-time-ttl-priorities-cooldowns--cc)
-  - [1.2. Styling, Fonts & Translating to Other Languages](#12-styling-fonts--translating-to-other-languages)
-- [2. Hardcoded Text, Cutscenes, Dictionary Formats & Copy-Paste Minimum](#2-hardcoded-text-cutscenes-dictionary-formats--copy-paste-minimum)
+- [2. Hardcoded Text, Cutscenes & Zero-C++ Minimum](#2-hardcoded-text-cutscenes--zero-c-minimum)
 - [3. Render Backends (`src/backends/render/`)](#3-render-backends-srcbackendsrender)
 - [4. Proxy DLLs, Mod Compatibility & Hotkeys](#4-proxy-dlls-mod-compatibility--hotkeys)
-- [5. Game Module & Runtime Directory Layout](#5-game-module--runtime-directory-layout)
+- [5. Repository Source Map & Hybrid C++ Pipeline](#5-repository-source-map--hybrid-c-pipeline)
 - [6. Debugging Checklist](#6-debugging-checklist)
 - [7. Subtitle and SFX Pack Quality Checklist (Pre-Release)](#7-subtitle-and-sfx-pack-quality-checklist-pre-release)
 - [8. Modding & Build Tools (`tools/`)](#8-modding--build-tools-tools)
@@ -73,36 +71,11 @@ ctest --preset x64
 - **Distance units:** Tune `max_distance` in `profile.ini` or `config.ini` to match the engine's world units (`0` disables distance culling).
 - **Audio APIs:** `OpenALSensor` auto-detects/preloads local `OpenAL32.dll` / `soft_oal.dll` or `wrap_oal.dll` (mono = gameplay SFX, stereo = `MediaEvent::SyncAudio` by default); `DirectSoundSensor` handles `DuplicateSoundBuffer`, 3D listener/buffer, and `SetVolume`/`SetPan`; `MilesSensor` hooks `mss32.dll`; `XAudio2Sensor` supports **XAudio2 `2.8` / `2.9`**; `WaveOutSensor` hooks `winmm.dll`.
 
----
-
-### 1.1. Reading Time (TTL), Priorities, Cooldowns & `[CC]`
-
-- **TTL formula (`dictionary.cpp`):**
-  $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
-  Default `tail_ms = 1200` (`[Subtitles]`), fade-in = `130 ms`, fade-out = `320 ms`, HUD pickup toasts = `2600 ms` (up to `3` lines, `350 ms` frame-repeat guard).
-- **Queue & eviction (`SubtitleManager`):** up to `kMaxLines = 5` lines; when full, replaces the lowest-priority line if `victim->priority <= incoming.priority`.
-- **Dialogue focus:** while any non-fading line has `priority >= 7`, incoming non-`CC` lines with `priority <= 5` are skipped; adding a `priority >= 7` line softly fades existing `priority <= 5` non-`CC` lines (`320 ms`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
-- **Cooldowns:** `priority >= 8` (`2000 ms` per CRC/ID), `priority == 3` / `Announcer` (`10000 ms`), `priority == 4` (`30000 ms`), `5..7` (`6000 ms`), `priority <= 2` / `CC` (`3500 ms` per identical text + `2500 ms` per-speaker limit at `priority == 2`).
-- **`[CC]` cues:** use `speaker = CC`, `priority = 1`, empty `text_en`, and a short bracketed cue `[Door creaks]` in column 8 (`text_ru`). Note: `enable_directional` (`◄` / `►`) is kept in `config.ini` / `profile.ini`, but is hidden from `F8` and currently experimental (3D panning varies across old engines, and `U+25C4`/`U+25BA` are not yet included in `kGlyphRanges`).
+> For exact TTL formulas, priority/cooldown tables, `[CC]` directional glyph ranges (`kGlyphRanges`), and third-language translation notes, see [REFERENCE.md](REFERENCE.md). For visual styling (`retro`/`modern`, colors, `custom_font`, `OverlayHooks`), see [THEMING.md](THEMING.md).
 
 ---
 
-### 1.2. Styling, Fonts & Translating to Other Languages
-
-Visual customization (`retro`/`modern`, colors, `custom_font`, `OverlayHooks`) is documented in [THEMING.md](THEMING.md).
-
-- **Supported glyph ranges (`kGlyphRanges` in `overlay_ui.cpp`):**
-  - Basic Latin & Latin-1 Supplement (`0x0020–0x00FF`)
-  - Latin Extended-A (`0x0100–0x017F` — Polish, Czech, Hungarian, Baltic, etc.)
-  - Cyrillic & Cyrillic Supplement (`0x0400–0x052F`)
-  - Typographic punctuation (`0x2010–0x203A`) and `№` (`0x2116`)
-  *(East Asian CJK/Hangul and RTL scripts require extending `kGlyphRanges` and supplying an appropriate `.ttf` font via `custom_font`.)*
-- **Translating into a third language (e.g. `pl`, `de`, `es`):**
-  Create `<game_dir>/retrocc/lang/<code>/` and set `lang = <code>` in `config.ini` (or switch it in `F8`). In `subtitles.tsv`, column 7 (`text_en`) is the **source/fallback** text, while column 8 (`text_ru`) is always the **target localized text** for whatever language folder is loaded — despite its legacy header name `text_ru`, it is used for any target language (`pl`, `de`, `fr`, etc.).
-
----
-
-## 2. Hardcoded Text, Cutscenes, Dictionary Formats & Copy-Paste Minimum
+## 2. Hardcoded Text, Cutscenes & Zero-C++ Minimum
 
 ### Hardcoded UI & Baked Textures
 - **Strings in `.exe`/`.dll`:** find XREFs in Ghidra/IDA/x64dbg, hook the draw function in `games/<game>/`, push `UiTextEvent`, and translate via `ui.tsv`.
@@ -113,15 +86,7 @@ Visual customization (`retro`/`modern`, colors, `custom_font`, `OverlayHooks`) i
 - **Nested `.srt` resolution:** by default `SrtPlayer` looks for `lang/<lang>/movies/<stem>.srt`. If the movie's parent directory name differs from `movie_dir` (`folder_token`), e.g. `movies/asylum/asylum.srt` (as used in `manhunt`), `MovieSubsSensor` automatically checks `lang/<lang>/movies/<parent>/<stem>.srt` first.
 - `Speaker:` prefixes at the start of `.srt` cues map `CC:` → `CC`, `Voice:`/`Голос:` → `NPC`, `Announcer:`/`Диктор:` → `Announcer`, and any label/ID defined in `speakers.tsv`; lines without a recognized prefix have an empty speaker (`""`, rendered without a speaker tag).
 
-### Dictionary Formats (`lang/<lang>/`)
-> **Line-1 Header Rule:** `subtitles.tsv`, `fingerprints.tsv`, `ui.tsv`, and `docs.tsv` **always skip line 1** as a header. `speakers.tsv` skips empty lines, `#` comments, and `speaker_id\t`. All TSV parsers read **single lines** — literal `\n` sequences are not unescaped; long lines wrap automatically to the banner width.
-
-- **`subtitles.tsv` (8–9 tab columns):**
-  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint]`
-- **`fingerprints.tsv` (optional, 2 tab columns):** `key_crc_or_define \t hex64_fp`
-- **`speakers.tsv` (optional, 3 tab columns):** `speaker_id \t display_label \t #RRGGBB`
-- **`ui.tsv` (optional, 2 tab columns):** `key \t localized_text`
-- **`docs.tsv` (optional, 4 tab columns):** `doc_id \t kind \t title \t text` (`kind` is a free-form category label such as `note`, `book`, or `letter` stored alongside `title` and `text`).
+*(Full TSV/`.srt` schemas and the line-1 header rule are documented in [REFERENCE.md §2](REFERENCE.md#2-dictionary-formats-langlang).)*
 
 ### Copy-Paste Minimum for a Zero-C++ Profile (`games/<my_game>/`)
 
@@ -186,7 +151,7 @@ crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerp
 
 ---
 
-## 5. Game Module & Runtime Directory Layout
+## 5. Repository Source Map & Hybrid C++ Pipeline
 
 ### Repository Source Map
 ```text
@@ -200,22 +165,7 @@ src/
 games/_template/       # Starter Zero-C++ game profile template
 tools/                 # dict_tool.py (CLI/TUI) + check_isolation.py
 ```
-*(Full file-by-file tree and runtime data-flow diagram: [CODE_MAP.md](../agents/CODE_MAP.md).)*
-
-### Runtime Directory Tree (`<game_dir>/retrocc/`)
-```text
-<game_dir>/retrocc/
-├── PACK_VERSION           # Optional subtitle pack version (shown in F8, retrocc.log, release zip)
-├── profile.ini            # Optional game profile (layered before config.ini; preset.ini fallback)
-├── config.ini             # User configuration (auto-created on first launch)
-└── lang/<lang>/           # e.g. en, ru, pl (switchable in-game via F8)
-    ├── subtitles.tsv      # Voice lines & [CC] (8–9 columns)
-    ├── fingerprints.tsv   # Optional 64-bit audio fingerprints
-    ├── speakers.tsv       # Speaker display names & hex colors
-    ├── ui.tsv             # Localized HUD messages (optional)
-    ├── docs.tsv           # Document/note overlay cards (optional)
-    └── movies/*.srt       # Cutscene subtitles (supports movies/<subdir>/<name>.srt)
-```
+*(Full file-by-file tree and runtime data-flow diagram: [CODE_MAP.md](../agents/CODE_MAP.md). Runtime `<game_dir>/retrocc/` layout: [REFERENCE.md §1](REFERENCE.md#1-runtime-directory-layout-game_dirretrocc).)*
 
 ### Hybrid C++ Pipeline (`games/<game>/game_profile.cpp`, optional)
 1. Pass `kTargetExe` to `ProfileHost::run_dll_main(module, reason, kTargetExe, &init, &shutdown, reserved)` to skip launchers.

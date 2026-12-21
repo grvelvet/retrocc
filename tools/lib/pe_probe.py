@@ -179,15 +179,21 @@ def cmd_probe(args: argparse.Namespace) -> int:
     proxy_names = ("version.dll", "winmm.dll", "dinput8.dll")
     all_imports = set(exe_imports)
     local_dlls: set[str] = set()
-    for dll in sorted(game_dir.glob("*.dll")):
-        low = dll.name.lower()
-        # Skip potential RetroCC proxy DLLs already sitting in the game folder so we don't report our own auto backends.
-        if low in proxy_names:
-            continue
-        local_dlls.add(low)
-        info = parse_pe_info(dll)
-        if info:
-            all_imports |= info[1]
+    dll_dirs = [game_dir]
+    for sub in ("bin", "system", "win32", "x64", "x86", "engine"):
+        cand = game_dir / sub
+        if cand.is_dir():
+            dll_dirs.append(cand)
+    for d in dll_dirs:
+        for dll in sorted(d.glob("*.dll")):
+            low = dll.name.lower()
+            # Skip potential RetroCC proxy DLLs already sitting in the game folder so we don't report our own auto backends.
+            if low in proxy_names:
+                continue
+            local_dlls.add(low)
+            info = parse_pe_info(dll)
+            if info:
+                all_imports |= info[1]
     all_signals = all_imports | local_dlls
 
     proxy_hits = [p for p in proxy_names if p in exe_imports]
@@ -252,6 +258,6 @@ def cmd_probe(args: argparse.Namespace) -> int:
         print(f"Unpack   : {' | '.join(unpack_hints)}")
     print(f"Movies   : {', '.join(f'{k}({v})' for k, v in sorted(movies.items())) if movies else 'none'}")
     best_proxy = proxy_hits[0] if proxy_hits else (proxy_transitive[0] if proxy_transitive else "version.dll")
-    proxy_rec = best_proxy.replace(".", "_")
-    print(f"Hint     : copy games/_template -> games/<game>, use proxy '{proxy_rec}', build {arch} with -DRETROCC_RENDER=auto")
+    proxy_rec = best_proxy.removesuffix(".dll")
+    print(f"Hint     : copy games/_template -> games/<game>, PROXY {proxy_rec}, build {arch} (.\\build.bat {arch} <game>)")
     return 0

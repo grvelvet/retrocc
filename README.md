@@ -25,6 +25,8 @@ To add a new game, build the `.dll` from source and transcribe/tag dialogue eith
 - [Porting Guide](docs/en/PORTING.md) — building from source, audio/text/video hooks, dictionary formats, priorities, and hybrid C++ profiles.
 - [Tools Reference](docs/en/TOOLS.md) — CLI/TUI `dict_tool.py`, Whisper / external / HTTP ASR, `.srt` alignment, TSV validation, and release packaging.
 - [Theming Guide](docs/en/THEMING.md) — full `config.ini` / `profile.ini` reference, custom fonts, and `OverlayHooks`.
+- [Technical Reference](docs/en/REFERENCE.md) — runtime layout, TSV/`.srt` schemas, TTL math, priorities, cooldowns, glyph ranges, and `[Profile]` keys.
+- [Contributing](CONTRIBUTING.md) — repository rules, build/test commands, and isolation checks.
 - [Changelog](CHANGELOG.md) — release history (`VERSION`: `1.3.0`).
 
 ## License
