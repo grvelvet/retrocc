@@ -188,6 +188,20 @@ crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerp
 
 ## 5. Game Module & Runtime Directory Layout
 
+### Repository Source Map
+```text
+src/
+├── core/              # Game-agnostic core (EventBus, Dictionary, SubtitleManager, OverlayUI)
+└── backends/
+    ├── proxy/         # version_dll, winmm_dll, dinput8_dll + generic_profile.cpp (Zero-C++)
+    ├── hooks/         # openal, dsound, miles, xaudio2, waveout, media
+    ├── render/        # auto, dx11, dx9, dx8, gl, vulkan
+    └── input/         # Win32 + DirectInput8 input capture for F8 overlay
+games/_template/       # Starter Zero-C++ game profile template
+tools/                 # dict_tool.py (CLI/TUI) + check_isolation.py
+```
+*(Full file-by-file tree and runtime data-flow diagram: [CODE_MAP.md](../agents/CODE_MAP.md).)*
+
 ### Runtime Directory Tree (`<game_dir>/retrocc/`)
 ```text
 <game_dir>/retrocc/

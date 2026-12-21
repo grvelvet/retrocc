@@ -188,6 +188,20 @@ crc32_u8	sfx_id	sfx_define	speaker	duration_sec	priority	text_en	text_ru	fingerp
 
 ## 5. Структура игрового модуля и рантайм-дерево
 
+### Карта исходников репозитория
+```text
+src/
+├── core/              # Game-agnostic ядро (EventBus, Dictionary, SubtitleManager, OverlayUI)
+└── backends/
+    ├── proxy/         # version_dll, winmm_dll, dinput8_dll + generic_profile.cpp (Zero-C++)
+    ├── hooks/         # openal, dsound, miles, xaudio2, waveout, media
+    ├── render/        # auto, dx11, dx9, dx8, gl, vulkan
+    └── input/         # захват ввода Win32 + DirectInput8 для меню F8
+games/_template/       # стартовый Zero-C++ шаблон профиля игры
+tools/                 # dict_tool.py (CLI/TUI) + check_isolation.py
+```
+*(Полное дерево файлов и схема потоков данных: [CODE_MAP.md](../agents/CODE_MAP.md).)*
+
 ### Дерево рантайм-файлов (`<game_dir>/retrocc/`)
 ```text
 <game_dir>/retrocc/
