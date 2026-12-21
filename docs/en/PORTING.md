@@ -18,7 +18,7 @@
 - [6. Debugging Checklist](#6-debugging-checklist)
 - [7. Subtitle and SFX Pack Quality Checklist (Pre-Release)](#7-subtitle-and-sfx-pack-quality-checklist-pre-release)
 - [8. Modding & Build Tools (`tools/`)](#8-modding--build-tools-tools)
-- [9. Working with AI Agents (Optional)](#9-working-with-ai-agents-optional)
+- [9. Working with AI Agents (Recommended)](#9-working-with-ai-agents-recommended)
 
 RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and communicates via events (`AudioEvent`, `MediaEvent`, `DocumentEvent`, `UiTextEvent`). Porting a new game requires configuring **three layers**: proxy loading, sensors (audio/text/video), and the render backend.
 
@@ -258,27 +258,48 @@ All modder commands live in a single CLI/TUI entry point (`tools/dict_tool.py`) 
 
 ---
 
-## 9. Working with AI Agents (Optional)
+## 9. Working with AI Agents (Recommended)
 
-If you want to accelerate porting, debugging, or subtitle translation with an AI coding agent, the repository includes neutral English context files under `docs/agents/` that encode the engine's architecture rules and contracts:
+Using an AI coding agent is the **recommended way** to port new games, debug `retrocc.log` / render / input issues, and process large subtitle packs. The repository ships dedicated, neutral English context files under `docs/agents/` so agents immediately understand the architecture and rules:
 
-- **[`docs/agents/ARCHITECTURE_RULES.md`](../agents/ARCHITECTURE_RULES.md)** — layer isolation contract (`src/core/` vs `src/backends/` vs `games/<game>/`), build directory rules (`build_x64/` and `build_x86/`), and mandatory checks.
-- **[`docs/agents/CODE_MAP.md`](../agents/CODE_MAP.md)** — compact map of all files, runtime data flow (`EventBus` → `ProfileHost` → `OverlayUI`), and core contracts.
+- **[`docs/agents/ARCHITECTURE_RULES.md`](../agents/ARCHITECTURE_RULES.md)** — layer isolation contract (`src/core/` vs `src/backends/` vs `games/<game>/`), build directory rules (`build_x64/` and `build_x86/`), and mandatory verification.
+- **[`docs/agents/CODE_MAP.md`](../agents/CODE_MAP.md)** — file-by-file map, runtime data flow (`EventBus` → `ProfileHost` → `OverlayUI`), and core contracts (`Dictionary`, `SubtitleManager`, TSV schemas).
 
 ### Cloud vs. Local Agents
 
 | Aspect | Cloud Agent *(e.g. Antigravity, Claude Code, Cursor, Codex)* | Local Agent / LLM *(e.g. Ollama, LM Studio, llama.cpp + Cline / Aider / Continue)* |
 | --- | --- | --- |
-| **Best suited for** | Full porting workflow: C++ hooks, COM/vtable debugging, render/input troubleshooting, engine refactoring. | Offline/private batch work: translating & proofreading large `subtitles.tsv` / `.srt`, cleaning Whisper hallucinations, tuning `profile.ini`, Zero-C++ profiles. |
-| **Context to provide** | `docs/agents/ARCHITECTURE_RULES.md` + `docs/agents/CODE_MAP.md`, plus `retrocc.log` and `dict_tool.py probe` output. | Keep context focused: `docs/agents/CODE_MAP.md` (or only the target file) and split tasks into small, self-contained steps. |
-| **Practical notes** | Share logs, `probe` reports, and TSV snippets rather than raw game archives/binaries. | First CMake configure needs internet for `FetchContent` (`safetyhook`, `imgui`, `vulkan_headers`), so pre-cache dependencies for offline builds. Pairs well with a local HTTP ASR server for `dict_tool.py build --asr http://...`. |
+| **Best suited for** | Full porting workflow: analyzing `probe` output & `retrocc.log`, creating Zero-C++ or hybrid C++ profiles, COM/vtable & render/input debugging, refactoring. | Private/offline batch work: translating & proofreading `subtitles.tsv` / `.srt` in chunks, cleaning Whisper hallucinations, tuning `profile.ini`, tagging `CC` / priorities. |
+| **Context to provide** | `docs/agents/ARCHITECTURE_RULES.md` + `docs/agents/CODE_MAP.md`, plus `probe` output, `retrocc.log`, and relevant TSV snippets. | Keep context focused: `docs/agents/CODE_MAP.md` (or only the target `.tsv`/`.ini` file) and work in small batches (50–150 lines per request). |
+| **Practical notes** | Share logs, `probe` reports, and TSV excerpts rather than copyrighted game archives or binaries. | First CMake configure needs internet for `FetchContent` (`safetyhook`, `zydis`, `imgui`, `vulkan_headers`) — pre-cache dependencies for offline builds. Pairs naturally with a local OpenAI-compatible HTTP ASR server via `dict_tool.py build --asr http://...`. |
 
-### Starter Prompt (Copy-Paste)
+### Starter Prompts (Copy-Paste)
 
+**1. Porting a new game (Zero-C++ or hybrid):**
 ```text
 Read docs/agents/ARCHITECTURE_RULES.md and docs/agents/CODE_MAP.md first.
-Task: port RetroCC to <Game Name> (probe output / retrocc.log attached below).
-Rules: keep all game-specific changes inside games/<game>/ (do not modify src/core/),
-prefer a Zero-C++ profile unless custom hooks are needed, and verify with ctest and
-`python -B tools/check_isolation.py`.
+Task: port RetroCC to <Game Name>.
+Inputs: `dict_tool.py probe` output and/or `retrocc.log` attached below.
+Rules:
+- Copy games/_template/ -> games/<game>/ and prefer a Zero-C++ profile unless custom memory hooks are needed.
+- Pass only the stem (version / winmm / dinput8, without _dll) to PROXY in CMakeLists.txt.
+- Keep all game-specific changes inside games/<game>/ — do not modify src/core/ for one game.
+- Do not assume reference profiles (blood_fs, manhunt, thief_gold) exist on disk.
+- Verify with `.\build.bat <x64|x86> <game>` (runs configure, build, ctest, and check_isolation.py).
 ```
+
+**2. Translating & cleaning up a subtitle pack (`subtitles.tsv` / `.srt`):**
+```text
+Task: translate and clean up this batch of RetroCC subtitles.tsv rows (8–9 tab-separated columns).
+Rules:
+- Preserve UTF-8, real Tab delimiters, line-1 header, and columns 1–7 and 9 unchanged.
+- Write the translated target text into column 8 (text_ru) regardless of the target language code.
+- Drop or mark as CC (priority 1, concise [Action]) non-verbal grunts, footsteps, and looping ambient cues.
+- Do not hallucinate missing dialogue; flag uncertain lines for manual review.
+- After editing, run `python tools/dict_tool.py check "<lang_dir>" --fix`.
+```
+
+### Verification Checklist After Agent Changes
+- Confirm `src/core/` was not modified for a single game (`git diff --stat`).
+- Run `.\build.bat <x64|x86> <game>` (or `ctest --preset <preset>` + `python -B tools/check_isolation.py`).
+- Run `python tools/dict_tool.py check "<lang_dir>" --fix` on any generated/translated TSVs (`0 error(s)`).

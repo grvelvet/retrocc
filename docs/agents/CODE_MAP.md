@@ -77,7 +77,7 @@ RetroCC/
 - `sfx_id`: engine numeric sound ID (optional)
 - `resource_name`: filename or symbolic ID (optional; matched case-insensitively and by stem)
 - `source_id`: opaque channel/source handle used by `AudioEvent::Kind::Stop`
-- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix kept in core, hidden from `F8` UI while 3D pan across games is unreliable)
+- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core, hidden from `F8` UI while 3D pan across games is unreliable and `U+25C4`/`U+25BA` are not yet in `kGlyphRanges`)
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
 Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
@@ -96,7 +96,7 @@ Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_nam
 
 ### Runtime Files (`<game_dir>/retrocc/`)
 - `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/dict_tool.py package` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
-- `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
+- `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback; initial `lang` set here applies only before `config.ini` is created); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
 - `config.ini` — auto-created on first run; logs go to `<game_dir>/retrocc.log`.
 - `lang/<lang>/subtitles.tsv` — UTF-8, **header on line 1 (always skipped)**, 8–9 tab columns:
   `crc32_u8  sfx_id  sfx_define  speaker  duration_sec  priority  text_en  text_ru  [fingerprint]` (`crc32_u8` may be `-` or `0` if matched by `sfx_id`/`sfx_define`; 9th column `fingerprint` is optional and can also live in sidecar `fingerprints.tsv`).
@@ -117,9 +117,11 @@ Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_nam
    - Add game-specific sensors if needed (movie open/close -> `MediaEvent`, HUD text -> `UiTextEvent`, notes -> `DocumentEvent`).
 3. **Build & Test (`build_x64` for 64-bit, `build_x86` for 32-bit):**
    ```powershell
-   cmake -S . -B build_x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETROCC_GAME=<game> -DRETROCC_RENDER=auto
-   cmake --build build_x64 --parallel
-   ctest --test-dir build_x64 -C Release --output-on-failure
+   .\build.bat x64 <game>
+   # Or directly via CMakePresets.json:
+   cmake --preset x64 -DRETROCC_GAME=<game> -DRETROCC_RENDER=auto
+   cmake --build --preset x64 --parallel
+   ctest --preset x64
    ```
 4. **Discover & Validate Subtitles:**
    - Use `F8` (`Audio Log` / `Log Unmatched Audio` — shows `Key` and match kind `CRC` / `ID` / `RES` / `FP` / `MISS`) + `F10` hot-reload.
