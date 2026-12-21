@@ -18,12 +18,6 @@ RetroCC, which grew out of the [HLCC](https://github.com/grvelvet/HLCC) subtitle
 
 To add a new game, build the `.dll` from source and transcribe/tag dialogue either manually or with speech-recognition models. If a rare engine requires custom C++ hooks, the documentation includes a step-by-step guide. *(The engine and Zero-C++ template are ready for modders today; prebuilt game packs listed in [Supported Games](docs/en/GAMES.md) are still WIP.)*
 
-## Features
-
-- **Render backends (`-DRETROCC_RENDER=auto`):** DirectX 11, DirectX 9, DirectX 8, OpenGL, Vulkan (auto-detected at runtime).
-- **Audio & Media hooks:** OpenAL (`OpenAL32.dll` / `soft_oal.dll` / `wrap_oal.dll`), DirectSound (`dsound.dll`), Miles (`mss32.dll`), XAudio2 (`2.8` / `2.9`), WaveOut (`winmm.dll`), and cutscene `.srt` playback (`MovieSubsSensor`).
-- **In-game UI:** `F8` settings overlay (`Subtitles` / `Appearance` / `Audio Log`, `Game` / `Default` / `Custom` themes, `Retro Style`), `F10` hot-reload.
-
 ## Documentation
 
 - [Supported Games](docs/en/GAMES.md) — reference game profiles (WIP) and player installation/troubleshooting notes.
