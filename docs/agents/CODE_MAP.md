@@ -8,7 +8,7 @@ Compact architectural reference for porting **RetroCC** (`v1.3.0`, C++23) to new
 
 ```
 RetroCC/
-├── CMakeLists.txt                   # Root build: imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
+├── CMakeLists.txt                   # Root build: global static MSVC CRT, imgui_core, retrocc_core, src/backends, RETROCC_GAME, CTest
 ├── CMakePresets.json / build.bat    # Build/test presets (x64, x86, x64-msvc, x86-msvc) and one-command Windows wrapper
 ├── .github/workflows/ci.yml         # Windows CI matrix (x64-msvc/x86-msvc build, ctest, check_isolation, test_tools)
 ├── CONTRIBUTING.md                  # Contributor guidelines and verification checks
@@ -27,7 +27,7 @@ RetroCC/
 │       ├── CMakeLists.txt           # Backend registry (`retrocc_input`, `retrocc_render`) + `retrocc_add_game_dll(...)`
 │       ├── input/                   # Win32 + DirectInput8 F8 input capture (`input_capture.cpp`, `input_capture_backend.hpp`)
 │       ├── proxy/                   # System32 forwarding proxies (`version_dll`, `dinput8_dll`, `winmm_dll`) + `generic_profile.cpp` (Zero-C++)
-│       ├── render/                  # Unified render build (`CMakeLists.txt`, `render_utils.hpp`, `auto`, `dx11`, `dx9`, `dx8`, `gl`, `vulkan`)
+│       ├── render/                  # Unified render build (`CMakeLists.txt`, `render_utils.hpp`, `auto`, `dx11`, `dx9`, `dx8` [`__has_include(<d3d8.h>)`], `gl`, `vulkan`)
 │       └── hooks/                   # `audio_common.hpp`, `hook_utils.hpp` (`install_inline_hook`) + `openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`
 ├── games/
 │   ├── _template/                   # Minimal Zero-C++ skeleton (`CMakeLists.txt` without `SOURCES` + `assets/retrocc/profile.ini` `[Profile]`)
@@ -42,7 +42,7 @@ RetroCC/
 └── tools/
     ├── dict_tool.py                 # Unified modder CLI/TUI: probe, init, build (audio/archive + Whisper/ASR + merge), align, fingerprint, check (--fix), package, tui
     ├── check_isolation.py           # Standalone CI guard: verifies zero game-specific leakage in core/ and cross-game isolation in games/
-    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py`, `audio_fp.py`, `tsv_validate.py`, `srt_align.py`, `packager.py`, `tui.py`)
+    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py` [`.asi` under `mss/` only], `audio_fp.py`, `tsv_validate.py`, `srt_align.py`, `packager.py`, `tui.py`)
     └── requirements.txt             # Optional Python dependencies (av, numpy, faster-whisper)
 ```
 
@@ -80,7 +80,7 @@ RetroCC/
 - `sfx_id`: engine numeric sound ID (optional)
 - `resource_name`: filename or symbolic ID (optional; matched case-insensitively and by stem)
 - `source_id`: opaque channel/source handle used by `AudioEvent::Kind::Stop`
-- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable)
+- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable; note: `MilesSensor` computes `hypot(x,y,z)` directly from origin assuming listener-relative coords)
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
 Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
