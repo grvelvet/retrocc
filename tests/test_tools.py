@@ -161,6 +161,26 @@ class TestPeProbe(unittest.TestCase):
             raw.write_bytes(b"PACK\x00\x00\x00\x00")
             self.assertFalse(pe_probe.is_zip_archive(raw))
 
+    def test_asi_only_reported_under_mss_dir(self) -> None:
+        src_exe = ROOT / "build_x64" / "retrocc_core_tests.exe"
+        if not src_exe.exists():
+            self.skipTest("build_x64/retrocc_core_tests.exe not built")
+        with tempfile.TemporaryDirectory() as td:
+            game = Path(td)
+            (game / "game.exe").write_bytes(src_exe.read_bytes())
+            (game / "WidescreenFix.asi").write_bytes(b"MZ")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pe_probe.cmd_probe(argparse.Namespace(target=str(game)))
+            self.assertNotIn(".asi", buf.getvalue())
+
+            (game / "mss").mkdir()
+            (game / "mss" / "mp3dec.asi").write_bytes(b"MZ")
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                pe_probe.cmd_probe(argparse.Namespace(target=str(game)))
+            self.assertIn(".asi(1)", buf2.getvalue())
+
 
 class TestCheckIsolation(unittest.TestCase):
     def test_dynamic_discovery_catches_leak(self) -> None:

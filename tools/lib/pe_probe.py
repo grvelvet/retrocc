@@ -228,6 +228,11 @@ def cmd_probe(args: argparse.Namespace) -> int:
         if not p.is_file():
             continue
         ext = p.suffix.lower()
+        if ext == ".asi":
+            # Only treat .asi as Miles Sound System audio/decoders inside an mss/ subfolder (other .asi files are usually mod plugins).
+            rel_parts = [part.lower() for part in p.relative_to(game_dir).parent.parts]
+            if "mss" not in rel_parts:
+                continue
         if ext in archive_exts:
             archives[ext] = archives.get(ext, 0) + 1
             if ext == ".pak" and not pak_is_zip and is_zip_archive(p):
