@@ -1,6 +1,6 @@
 # RetroCC — Architecture & Contribution Rules (`v1.3.0`)
 
-Follow strict layer separation between the engine core (`src/core/`), platform/render/audio backends (`src/backends/`), and game profiles (`games/<game>/`). For the full file tree and runtime contracts, see [CODE_MAP.md](CODE_MAP.md).
+Follow strict layer separation between the engine core (`src/core/`), platform/render/audio backends (`src/backends/`), and game profiles (`games/<game>/`). **Always read [CODE_MAP.md](CODE_MAP.md) first before exploring or editing code** instead of scanning the whole repository.
 
 ## 1. Layer Isolation
 
@@ -39,5 +39,6 @@ Follow strict layer separation between the engine core (`src/core/`), platform/r
 - After code or structural changes:
   - run `ctest --preset x64` and/or `ctest --preset x86` (or `ctest --test-dir <build_dir> -C Release --output-on-failure`);
   - run `python -B tools/check_isolation.py`;
+  - run `python -B -m unittest discover -s tests -v` when modifying `tools/` or `tests/`;
   - update [CODE_MAP.md](CODE_MAP.md) whenever files or contracts are added or moved.
 - Switching between Ninja (`x64`/`x86`) and MSVC (`x64-msvc`/`x86-msvc`) presets for the same architecture requires deleting `build_<arch>/CMakeCache.txt` first.
