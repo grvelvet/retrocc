@@ -125,7 +125,18 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
             sounds_by_id_.try_emplace(static_cast<std::uint32_t>(sid), idx);
         }
         if (!col[kDefine].empty()) {
-            sounds_by_name_.try_emplace(to_lower_ascii(col[kDefine]), idx);
+            const std::string low_def = to_lower_ascii(col[kDefine]);
+            sounds_by_name_.try_emplace(low_def, idx);
+            std::string_view stem(low_def);
+            if (const auto slash = stem.find_last_of("/\\"); slash != std::string_view::npos) {
+                stem.remove_prefix(slash + 1);
+            }
+            if (const auto dot = stem.rfind('.'); dot != std::string_view::npos && dot > 0) {
+                stem = stem.substr(0, dot);
+            }
+            if (!stem.empty() && stem != low_def) {
+                sounds_by_name_.try_emplace(std::string(stem), idx);
+            }
         }
         if (i > kFingerprint) {
             if (auto fp = parse_hex64(col[kFingerprint])) {

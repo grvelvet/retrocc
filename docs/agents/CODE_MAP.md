@@ -28,14 +28,16 @@ RetroCC/
 │       ├── input/                   # Win32 + DirectInput8 F8 input capture (`input_capture.cpp`, `input_capture_backend.hpp`)
 │       ├── proxy/                   # System32 forwarding proxies (`version_dll`, `dinput8_dll`, `winmm_dll`) + `generic_profile.cpp` (Zero-C++)
 │       ├── render/                  # Unified render build (`CMakeLists.txt`, `render_utils.hpp`, `auto`, `dx11`, `dx9`, `dx8` [`__has_include(<d3d8.h>)`], `gl`, `vulkan`)
-│       └── hooks/                   # `audio_common.hpp`, `hook_utils.hpp` (`install_inline_hook`) + `openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`
+│       └── hooks/                   # `audio_common.hpp`, `hook_utils.hpp` (`install_inline_hook`), `rtti_utils.hpp` + `openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`
 ├── games/
 │   ├── _template/                   # Minimal Zero-C++ skeleton (`CMakeLists.txt` without `SOURCES` + `assets/retrocc/profile.ini` `[Profile]`)
 │   ├── blood_fs/                    # Reference profile (anuket_x64.exe, OpenAL, KEX font hook, movie .ogv hook)
 │   ├── manhunt/                     # x86 profile (manhunt.exe, version.dll, DX8, MilesSensor, BinkOpen/DoFrame/Close native video subs + RetroCC gameplay)
-│   └── thief_gold/                  # x86 profile (THIEF.EXE, winmm.dll, DX9, OpenAL/DSound, movie .avi hook, cSfxSlot::Start resource_name hook)
+│   ├── thief_gold/                  # x86 profile (THIEF.EXE, winmm.dll, DX9, OpenAL/DSound, movie .avi hook, cSfxSlot::Start resource_name hook)
+│   └── thief_remastered/            # x64 hybrid profile (Thief1Remastered.exe, winmm.dll, Vulkan, KexSndSensor / SDL3, movie .webm hook)
 ├── scripts/
-│   └── thief_gold/                  # Game-specific offline extraction/transcription scripts (kept out of C++ profiles)
+│   ├── thief_gold/                  # Game-specific offline extraction/transcription scripts (kept out of C++ profiles)
+│   └── thief_remastered/            # Reference EN/RU dictionary build & merge scripts for Thief Remastered
 ├── tests/
 │   ├── core_tests.cpp               # CTest suite: Dictionary, SubtitleManager, SrtPlayer, DocManager, EventBus, ProfileHost shutdown, FallbackResolver, profile.ini/preset.ini, input_capture_logic
 │   └── test_tools.py                # Python stdlib unittest suite for dict_tool.py, tools/lib/*, and check_isolation.py
@@ -83,7 +85,7 @@ RetroCC/
 - `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable; note: `MilesSensor` computes `hypot(x,y,z)` directly from origin assuming listener-relative coords)
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
-Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
+Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem; `sounds_by_name_` indexes both full lowercase `sfx_define` and its bare stem via `try_emplace`) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
 - `TTL = clamp(max(duration_sec * 1000 + tail_ms, utf8_chars * 50), 1500, 30000)` ms (`tail_ms = 1200` in `[Subtitles]`); new line from same non-`CC` speaker fades previous line (`kFadeOutMs`).
 
 ### `SubtitleManager` Rules (`src/core/subs/subtitle_manager.cpp`)

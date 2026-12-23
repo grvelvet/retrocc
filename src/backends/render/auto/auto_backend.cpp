@@ -6,6 +6,20 @@ namespace retrocc::backends::render {
 std::expected<void, std::string> install(Callbacks cb) {
     int armed = 0;
 
+    // Arm fast export/loader hooks first so Vulkan/OpenGL games don't finish
+    // creating their instance/device while DX11/DX9 build dummy devices (~200ms each).
+    if (auto r = vk::install(cb); r) {
+        ++armed;
+    } else {
+        log("auto: vulkan hook skipped ({})", r.error());
+    }
+
+    if (auto r = gl::install(cb); r) {
+        ++armed;
+    } else {
+        log("auto: gl hook skipped ({})", r.error());
+    }
+
     if (auto r = dx11::install(cb); r) {
         ++armed;
     } else {
@@ -22,18 +36,6 @@ std::expected<void, std::string> install(Callbacks cb) {
         ++armed;
     } else {
         log("auto: dx8 hook skipped ({})", r.error());
-    }
-
-    if (auto r = gl::install(cb); r) {
-        ++armed;
-    } else {
-        log("auto: gl hook skipped ({})", r.error());
-    }
-
-    if (auto r = vk::install(cb); r) {
-        ++armed;
-    } else {
-        log("auto: vulkan hook skipped ({})", r.error());
     }
 
     if (armed == 0) return std::unexpected("auto: no render backend could be armed");

@@ -15,6 +15,10 @@
   - Fixed `packager.py` to remove obsolete `build_<arch>_<game>` paths and fail loudly if both `build_x64` and `build_x86` (or multiple DLLs) exist without `--dll`.
   - Expanded EN/RU hallucination substring filtering in `dict_tool.py`, added `prompt`/`device`/`batch_size`/`min_speech_sec` prompts in TUI `build`, and switched `check_isolation.py` to dynamic `games/*/` discovery.
   - Added `tests/test_tools.py` (stdlib `unittest`), upfront `git`/`clang++` checks in `build.bat`, `U+25BA`/`U+25C4` arrows in `kGlyphRanges` (`overlay_ui.cpp`), and fixed `log_unmatched_crc` comment in `config.cpp`.
+  - Fixed MSVC builds (`#include <string>` in `overlay_internal.hpp`, `#if __has_include(<d3d8.h>)` guard in `dx8_backend.cpp`, global static `CMAKE_MSVC_RUNTIME_LIBRARY` in `CMakeLists.txt`).
+  - Narrowed `.asi` archive detection in `pe_probe.py` to `mss/` subfolders, and switched `packager.py` to generate a clean plain-text `retrocc/README.txt` stub instead of copying repo docs.
+  - Armed fast `vk::install()` / `gl::install()` hooks before DX11/DX9/DX8 dummy device creation in `auto_backend.cpp` to avoid Vulkan init races, and indexed bare stems alongside full paths in `Dictionary::load()` (`sounds_by_name_`).
+  - Skipped emitting `MediaEvent::Open` in `MovieSubsSensor` when no matching `.srt` exists (prevents background menu loops from clearing active cutscene subtitles), and added reusable `src/backends/hooks/rtti_utils.hpp`.
 
 ## v1.3.0 — 2026-12-14
 - **Zero-C++ game profiles & `profile.ini`:**

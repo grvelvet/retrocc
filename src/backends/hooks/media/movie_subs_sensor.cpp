@@ -79,6 +79,14 @@ void on_file_open(const std::filesystem::path& path, HANDLE h) noexcept {
             if (std::filesystem::exists(scoped, ec)) srt_path = scoped;
         }
 
+        {
+            std::error_code ec;
+            if (!std::filesystem::exists(srt_path, ec)) {
+                log("movie: skipped '{}' (no .srt)", stem);
+                return;
+            }
+        }
+
         bool emit_open = true;
         {
             std::scoped_lock lock(s.mtx);

@@ -4,13 +4,14 @@
 
 ← [README](../../README.ru.md) · **Игры** · [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) · [Инструменты](TOOLS.md) · [Темы](THEMING.md) · [Справочник](REFERENCE.md)
 
-> **Примечание (WIP):** сейчас в репозитории хранятся исходный код движка RetroCC и шаблон Zero-C++ (`games/_template/`). Конкретные игровые профили и паки субтитров (`blood_fs`, `manhunt`, `thief_gold`) находятся в работе и пока не опубликованы — чтобы собрать собственный профиль уже сейчас, используйте `_template` по [QUICKSTART.md](QUICKSTART.md).
+> **Примечание (WIP):** сейчас в репозитории хранятся исходный код движка RetroCC и шаблон Zero-C++ (`games/_template/`). Конкретные игровые профили и паки субтитров (`blood_fs`, `manhunt`, `thief_gold`, `thief_remastered`) находятся в работе и пока не опубликованы — чтобы собрать собственный профиль уже сейчас, используйте `_template` по [QUICKSTART.md](QUICKSTART.md).
 
 | Игра / Профиль | Целевой `.exe` | Разрядность | Прокси-DLL | Аудио / Рендер | Заметки профиля |
 | --- | --- | --- | --- | --- | --- |
 | **Blood: Fresh Supply** (`blood_fs`) | `anuket_x64.exe` | x64 | `version.dll` | OpenAL + Media + `KexFontSensor` / `auto` (GL/VK) | [games/blood_fs/README.md](../../games/blood_fs/README.md) |
 | **Manhunt** (`manhunt`) | `manhunt.exe` | x86 | `version.dll` | Miles + `NativeSubsSensor` / `auto` (DX8) | [games/manhunt/README.md](../../games/manhunt/README.md) |
 | **Thief Gold** (`thief_gold`) | `THIEF.EXE` | x86 | `winmm.dll` | OpenAL + DirectSound + Media + `cSfxSlot::Start` / `auto` (DX9) | [games/thief_gold/README.md](../../games/thief_gold/README.md) |
+| **Thief: The Dark Project Remastered** (`thief_remastered`) | `Thief1Remastered.exe` | x64 | `winmm.dll` | `KexSndSensor` (`cKexSndMixer` / SDL3) + Media (`.webm`) / `auto` (Vulkan) | [games/thief_remastered/README.md](../../games/thief_remastered/README.md) |
 | **Шаблон новой игры** (`_template`) | `*` (`profile.ini`) | x64 / x86 | `version.dll` | OpenAL + Media / `auto` | [Быстрый старт](QUICKSTART.md) · [Портирование](PORTING.md) |
 
 ---
