@@ -73,6 +73,7 @@ bool g_di8_buttons[3]{};
 
 // Render-thread only.
 CursorModeResolver g_resolver;
+CursorMode g_configured_mode{CursorMode::Auto};
 POINT g_last_screen_pos{};
 bool g_has_last_screen_pos{false};
 
@@ -86,11 +87,15 @@ struct HookSlots {
     safetyhook::InlineHook set_cursor_pos;
     safetyhook::InlineHook clip_cursor;
     safetyhook::InlineHook get_cursor_pos;
+    safetyhook::InlineHook get_physical_cursor_pos;
+    safetyhook::InlineHook get_cursor_info;
     safetyhook::InlineHook set_cursor;
     safetyhook::InlineHook show_cursor;
     safetyhook::InlineHook get_async_key_state;
     safetyhook::InlineHook get_key_state;
+    safetyhook::InlineHook get_keyboard_state;
     safetyhook::InlineHook get_raw_input_data;
+    safetyhook::InlineHook get_raw_input_buffer;
 
     safetyhook::InlineHook di8_create;
     safetyhook::InlineHook di8_create_device;
@@ -115,11 +120,15 @@ constexpr GUID kIidDirectInput8W{0xBF798031, 0x483A, 0x4DA2, {0xAA, 0x99, 0x5D, 
 struct Diag {
     std::atomic<std::uint32_t> setpos{0};
     std::atomic<std::uint32_t> getpos{0};
+    std::atomic<std::uint32_t> getphyspos{0};
+    std::atomic<std::uint32_t> getcurinfo{0};
     std::atomic<std::uint32_t> clip{0};
     std::atomic<std::uint32_t> setcursor{0};
     std::atomic<std::uint32_t> showcursor{0};
     std::atomic<std::uint32_t> keystate{0};
+    std::atomic<std::uint32_t> kbdstate{0};
     std::atomic<std::uint32_t> raw{0};
+    std::atomic<std::uint32_t> rawbuf{0};
     std::atomic<std::uint32_t> di8_state{0};
     std::atomic<std::uint32_t> di8_data{0};
     std::atomic<std::uint32_t> wnd_mouse{0};
@@ -158,6 +167,11 @@ HCURSOR arrow_cursor() {
 
 bool is_mouse_vk(int vk) {
     return vk == VK_LBUTTON || vk == VK_RBUTTON || vk == VK_MBUTTON || vk == VK_XBUTTON1 || vk == VK_XBUTTON2;
+}
+
+bool is_passthrough_vk(int vk) {
+    return vk == VK_F8 || vk == VK_F10 || vk == VK_F4 || vk == VK_TAB ||
+           vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU;
 }
 
 bool any_real_mouse_button_down() {
@@ -205,6 +219,24 @@ BOOL WINAPI hk_GetCursorPos(LPPOINT pt) {
     return ok;
 }
 
+BOOL WINAPI hk_GetPhysicalCursorPos(LPPOINT pt) {
+    const BOOL ok = hk().get_physical_cursor_pos.stdcall<BOOL>(pt);
+    if (ok && pt && game_blocked()) {
+        diag_hit(g_diag.getphyspos, "GetPhysicalCursorPos");
+        *pt = g_frozen_pos;
+    }
+    return ok;
+}
+
+BOOL WINAPI hk_GetCursorInfo(PCURSORINFO pci) {
+    const BOOL ok = hk().get_cursor_info.stdcall<BOOL>(pci);
+    if (ok && pci && game_blocked()) {
+        diag_hit(g_diag.getcurinfo, "GetCursorInfo");
+        pci->ptScreenPos = g_frozen_pos;
+    }
+    return ok;
+}
+
 HCURSOR WINAPI hk_SetCursor(HCURSOR cursor) {
     if (game_blocked()) {
         diag_hit(g_diag.setcursor, "SetCursor");
@@ -230,6 +262,10 @@ SHORT WINAPI hk_GetAsyncKeyState(int vk) {
         diag_hit(g_diag.keystate, "GetAsyncKeyState(mouse)");
         return 0;
     }
+    if (!is_mouse_vk(vk) && !is_passthrough_vk(vk) && game_blocked()) {
+        diag_hit(g_diag.kbdstate, "GetAsyncKeyState(key)");
+        return 0;
+    }
     return hk().get_async_key_state.stdcall<SHORT>(vk);
 }
 
@@ -238,7 +274,40 @@ SHORT WINAPI hk_GetKeyState(int vk) {
         diag_hit(g_diag.keystate, "GetKeyState(mouse)");
         return 0;
     }
+    if (!is_mouse_vk(vk) && !is_passthrough_vk(vk) && game_blocked()) {
+        diag_hit(g_diag.kbdstate, "GetKeyState(key)");
+        return 0;
+    }
     return hk().get_key_state.stdcall<SHORT>(vk);
+}
+
+BOOL WINAPI hk_GetKeyboardState(PBYTE lpKeyState) {
+    const BOOL ok = hk().get_keyboard_state.stdcall<BOOL>(lpKeyState);
+    if (ok && lpKeyState && game_blocked()) {
+        diag_hit(g_diag.kbdstate, "GetKeyboardState");
+        for (int vk = 0; vk < 256; ++vk) {
+            if (is_passthrough_vk(vk)) continue;
+            if (is_mouse_vk(vk) && !g_block_game_buttons.load(std::memory_order_relaxed)) continue;
+            lpKeyState[vk] &= 0x01; // preserve toggle bit, clear down bit
+        }
+    }
+    return ok;
+}
+
+void consume_raw_mouse_locked(RAWMOUSE& m) {
+    if ((m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
+        g_vmouse.add_delta(static_cast<float>(m.lLastX), static_cast<float>(m.lLastY));
+    }
+    const USHORT f = m.usButtonFlags;
+    if (f & RI_MOUSE_LEFT_BUTTON_DOWN) g_raw_buttons[0] = true;
+    if (f & RI_MOUSE_LEFT_BUTTON_UP) g_raw_buttons[0] = false;
+    if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) g_raw_buttons[1] = true;
+    if (f & RI_MOUSE_RIGHT_BUTTON_UP) g_raw_buttons[1] = false;
+    if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) g_raw_buttons[2] = true;
+    if (f & RI_MOUSE_MIDDLE_BUTTON_UP) g_raw_buttons[2] = false;
+    if (f & RI_MOUSE_WHEEL) {
+        g_vmouse.add_wheel(static_cast<float>(static_cast<SHORT>(m.usButtonData)) / static_cast<float>(WHEEL_DELTA));
+    }
 }
 
 UINT WINAPI hk_GetRawInputData(HRAWINPUT raw_input, UINT cmd, LPVOID data, PUINT size, UINT header_size) {
@@ -261,19 +330,7 @@ UINT WINAPI hk_GetRawInputData(HRAWINPUT raw_input, UINT cmd, LPVOID data, PUINT
                                   (now - g_last_raw.at) < std::chrono::milliseconds(2));
         if (!same_packet) {
             g_last_raw = {raw_input, m.lLastX, m.lLastY, m.usButtonFlags, m.usButtonData, now};
-            if ((m.usFlags & MOUSE_MOVE_ABSOLUTE) == 0) {
-                g_vmouse.add_delta(static_cast<float>(m.lLastX), static_cast<float>(m.lLastY));
-            }
-            const USHORT f = m.usButtonFlags;
-            if (f & RI_MOUSE_LEFT_BUTTON_DOWN) g_raw_buttons[0] = true;
-            if (f & RI_MOUSE_LEFT_BUTTON_UP) g_raw_buttons[0] = false;
-            if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) g_raw_buttons[1] = true;
-            if (f & RI_MOUSE_RIGHT_BUTTON_UP) g_raw_buttons[1] = false;
-            if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) g_raw_buttons[2] = true;
-            if (f & RI_MOUSE_MIDDLE_BUTTON_UP) g_raw_buttons[2] = false;
-            if (f & RI_MOUSE_WHEEL) {
-                g_vmouse.add_wheel(static_cast<float>(static_cast<SHORT>(m.usButtonData)) / static_cast<float>(WHEEL_DELTA));
-            }
+            consume_raw_mouse_locked(m);
         }
     }
     m.lLastX = 0;
@@ -281,6 +338,38 @@ UINT WINAPI hk_GetRawInputData(HRAWINPUT raw_input, UINT cmd, LPVOID data, PUINT
     m.usButtonFlags = 0;
     m.usButtonData = 0;
     return res;
+}
+
+UINT WINAPI hk_GetRawInputBuffer(PRAWINPUT data, PUINT size, UINT header_size) {
+    const UINT count = hk().get_raw_input_buffer.stdcall<UINT>(data, size, header_size);
+    if (count == 0 || count == static_cast<UINT>(-1) || data == nullptr || !game_blocked()) return count;
+
+    std::scoped_lock lock(g_mouse_mtx);
+    PRAWINPUT cur = data;
+    for (UINT i = 0; i < count; ++i) {
+        if (cur->header.dwSize < sizeof(RAWINPUTHEADER)) break;
+        if (cur->header.dwType == RIM_TYPEMOUSE &&
+            cur->header.dwSize >= offsetof(RAWINPUT, data.mouse) + sizeof(RAWMOUSE)) {
+            diag_hit(g_diag.rawbuf, "GetRawInputBuffer(mouse)");
+            RAWMOUSE& m = cur->data.mouse;
+            consume_raw_mouse_locked(m);
+            m.lLastX = 0;
+            m.lLastY = 0;
+            m.usButtonFlags = 0;
+            m.usButtonData = 0;
+        } else if (cur->header.dwType == RIM_TYPEKEYBOARD &&
+                   cur->header.dwSize >= offsetof(RAWINPUT, data.keyboard) + sizeof(RAWKEYBOARD)) {
+            diag_hit(g_diag.kbdstate, "GetRawInputBuffer(key)");
+            const USHORT vk = cur->data.keyboard.VKey;
+            if (!is_passthrough_vk(vk)) {
+                cur->data.keyboard.VKey = 0;
+                cur->data.keyboard.MakeCode = 0;
+            }
+        }
+        const std::size_t step = (cur->header.dwSize + (sizeof(std::uintptr_t) - 1)) & ~(sizeof(std::uintptr_t) - 1);
+        cur = reinterpret_cast<PRAWINPUT>(reinterpret_cast<std::byte*>(cur) + step);
+    }
+    return count;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -638,7 +727,8 @@ void begin_capture(HWND hwnd) {
         for (int b = 0; b < 3; ++b) g_raw_buttons[b] = g_di8_buttons[b] = false;
     }
 
-    g_resolver.configure(parse_cursor_mode(cfg.overlay_cursor));
+    g_configured_mode = parse_cursor_mode(cfg.overlay_cursor);
+    g_resolver.configure(g_configured_mode);
     g_last_screen_pos = g_frozen_pos;
     g_has_last_screen_pos = true;
     g_owner.store(static_cast<int>(g_resolver.owner()), std::memory_order_relaxed);
@@ -683,9 +773,10 @@ void end_capture() {
     }
 
     if (g_debug.load(std::memory_order_relaxed)) {
-        log("mouse_diag: capture end setpos={} getpos={} clip={} setcur={} show={} keys={} raw={} di8_s={} di8_d={} wnd={}",
-            g_diag.setpos.load(), g_diag.getpos.load(), g_diag.clip.load(), g_diag.setcursor.load(),
-            g_diag.showcursor.load(), g_diag.keystate.load(), g_diag.raw.load(), g_diag.di8_state.load(),
+        log("mouse_diag: capture end setpos={} getpos={} phys={} curinfo={} clip={} setcur={} show={} keys={} kbd={} raw={} rawbuf={} di8_s={} di8_d={} wnd={}",
+            g_diag.setpos.load(), g_diag.getpos.load(), g_diag.getphyspos.load(), g_diag.getcurinfo.load(),
+            g_diag.clip.load(), g_diag.setcursor.load(), g_diag.showcursor.load(), g_diag.keystate.load(),
+            g_diag.kbdstate.load(), g_diag.raw.load(), g_diag.rawbuf.load(), g_diag.di8_state.load(),
             g_diag.di8_data.load(), g_diag.wnd_mouse.load());
     }
 }
@@ -719,15 +810,21 @@ void ensure_hooks() {
             hook_u32(h.set_cursor_pos, "SetCursorPos", &hk_SetCursorPos);
             hook_u32(h.clip_cursor, "ClipCursor", &hk_ClipCursor);
             hook_u32(h.get_cursor_pos, "GetCursorPos", &hk_GetCursorPos);
+            hook_u32(h.get_physical_cursor_pos, "GetPhysicalCursorPos", &hk_GetPhysicalCursorPos);
+            hook_u32(h.get_cursor_info, "GetCursorInfo", &hk_GetCursorInfo);
             hook_u32(h.set_cursor, "SetCursor", &hk_SetCursor);
             hook_u32(h.show_cursor, "ShowCursor", &hk_ShowCursor);
             hook_u32(h.get_async_key_state, "GetAsyncKeyState", &hk_GetAsyncKeyState);
             hook_u32(h.get_key_state, "GetKeyState", &hk_GetKeyState);
+            hook_u32(h.get_keyboard_state, "GetKeyboardState", &hk_GetKeyboardState);
             hook_u32(h.get_raw_input_data, "GetRawInputData", &hk_GetRawInputData);
-            log("input_capture: user32 hooks cursor={} show={} keys={} raw={}",
-                static_cast<bool>(h.get_cursor_pos), static_cast<bool>(h.show_cursor),
+            hook_u32(h.get_raw_input_buffer, "GetRawInputBuffer", &hk_GetRawInputBuffer);
+            log("input_capture: user32 hooks cursor={} phys={} info={} show={} keys={} kbd={} raw={} rawbuf={}",
+                static_cast<bool>(h.get_cursor_pos), static_cast<bool>(h.get_physical_cursor_pos),
+                static_cast<bool>(h.get_cursor_info), static_cast<bool>(h.show_cursor),
                 static_cast<bool>(h.get_async_key_state) && static_cast<bool>(h.get_key_state),
-                static_cast<bool>(h.get_raw_input_data));
+                static_cast<bool>(h.get_keyboard_state), static_cast<bool>(h.get_raw_input_data),
+                static_cast<bool>(h.get_raw_input_buffer));
         }
     }
     ensure_di8_hooks();
@@ -762,6 +859,12 @@ void feed_imgui(ImGuiIO& io) {
     io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NoMouseCursorChange;
 
+    // Apply live overlay_cursor changes (from F8 UI or F10 reload) without closing the menu.
+    if (const CursorMode desired = parse_cursor_mode(config().overlay_cursor); desired != g_configured_mode) {
+        g_configured_mode = desired;
+        g_resolver.configure(desired);
+    }
+
     HWND hwnd = static_cast<HWND>(ImGui::GetMainViewport()->PlatformHandle);
 
     POINT screen{};
@@ -774,6 +877,7 @@ void feed_imgui(ImGuiIO& io) {
     }
     CURSORINFO ci{};
     ci.cbSize = sizeof(ci);
+    OverlayScope ci_scope;
     const bool system_visible = GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) != 0;
     const bool at_edge = has_screen && cursor_at_screen_edge(screen);
 
@@ -850,11 +954,15 @@ void shutdown_input_capture() {
     h.di8_get_device_state = {};
     h.di8_create_device = {};
     h.di8_create = {};
+    h.get_raw_input_buffer = {};
     h.get_raw_input_data = {};
+    h.get_keyboard_state = {};
     h.get_key_state = {};
     h.get_async_key_state = {};
     h.show_cursor = {};
     h.set_cursor = {};
+    h.get_cursor_info = {};
+    h.get_physical_cursor_pos = {};
     h.get_cursor_pos = {};
     h.clip_cursor = {};
     h.set_cursor_pos = {};

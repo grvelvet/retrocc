@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -7,6 +8,23 @@
 #include <string_view>
 
 namespace retrocc {
+
+constexpr float kSubtitleFadeInMs = 130.0f;
+constexpr float kSubtitleFadeOutMs = 320.0f;
+
+struct SubtitleAnim {
+    float alpha{1.0f};
+    float slide{0.0f}; // 1.0 at start -> 0.0 settled (ease-out)
+};
+
+inline SubtitleAnim compute_subtitle_anim(float age_ms, float rem_ms,
+                                          float fade_in_ms = kSubtitleFadeInMs,
+                                          float fade_out_ms = kSubtitleFadeOutMs) noexcept {
+    const float fade_in = std::clamp(age_ms / fade_in_ms, 0.0f, 1.0f);
+    const float fade_out = std::clamp(rem_ms / fade_out_ms, 0.0f, 1.0f);
+    const float inv = 1.0f - fade_in;
+    return {std::min(fade_in, fade_out), inv * inv};
+}
 
 struct RgbColor {
     float r{0.0f};

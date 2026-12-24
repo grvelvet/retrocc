@@ -9,6 +9,7 @@
 
 #include "retrocc/dictionary.hpp"
 #include "retrocc/log.hpp"
+#include "retrocc/util.hpp"
 
 namespace retrocc {
 namespace {
@@ -182,12 +183,9 @@ void SrtPlayer::update(std::vector<SubtitleLine>& out_lines) {
         if (elapsed >= cue.start && elapsed <= cue.end) {
             const float age_ms = static_cast<float>((elapsed - cue.start).count());
             const float rem_ms = static_cast<float>((cue.end - elapsed).count());
-            const float fi = std::clamp(age_ms / 140.0f, 0.0f, 1.0f);
-            const float fo = std::clamp(rem_ms / 280.0f, 0.0f, 1.0f);
-            const float alpha = std::min(fi, fo);
-            const float slide = 1.0f - (fi * fi);
+            const auto anim = compute_subtitle_anim(age_ms, rem_ms);
             for (const auto& ln : cue.lines) {
-                out_lines.push_back({ln.speaker, ln.text, alpha, slide});
+                out_lines.push_back({ln.speaker, ln.text, anim.alpha, anim.slide});
             }
         }
     }

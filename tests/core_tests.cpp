@@ -198,10 +198,25 @@ void test_subtitle_manager_eviction_and_pan(const std::filesystem::path& dir) {
     assert(lines.size() == 5);
     assert(lines.back().text == "Пока");
 
-    // Distance culling
+    // Distance culling applies to barks/CC (< 7) but preserves story dialogue (>= 7).
     mgr.clear_gameplay_lines();
     mgr.on_audio(AudioEvent{.crc32 = 0xbbbb0001, .distance = 1500.0f, .is_relative = false}, dict);
     assert(mgr.active_lines().empty());
+    mgr.on_audio(AudioEvent{.crc32 = 0xdddd0003, .distance = 1500.0f, .is_relative = false}, dict); // P7
+    assert(mgr.active_lines().size() == 1);
+
+    // Distance fade dims distant non-dialogue lines (0.75 * max_dist -> ~0.675 alpha) while P7 stays at 1.0.
+    mgr.clear_gameplay_lines();
+    mutable_config().distance_fade = true;
+    mgr.on_audio(AudioEvent{.crc32 = 0xbbbb0002, .distance = 750.0f, .is_relative = false}, dict);
+    mgr.on_audio(AudioEvent{.crc32 = 0xdddd0003, .distance = 750.0f, .is_relative = false}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(160));
+    lines = mgr.active_lines();
+    assert(lines.size() == 2);
+    assert(lines[0].alpha > 0.60f && lines[0].alpha < 0.75f);
+    assert(lines[1].alpha > 0.99f);
+    mutable_config().distance_fade = false;
+    mgr.clear_gameplay_lines();
 
     // Identical text cooldown across different CRCs (SFX_CC_A vs SFX_CC_B)
     mgr.on_audio(AudioEvent{.crc32 = 0xaaaa0001}, dict);
@@ -245,6 +260,13 @@ void test_audio_stop_clears_only_stopped_source(const std::filesystem::path& dir
     const auto remaining = mgr.active_lines();
     assert(remaining.size() == 1);
     assert(remaining[0].text == "Пока");
+
+    // Distinct source_ids sharing the same speaker must NOT fade each other out.
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0x11223344, .source_id = 10}, dict);
+    mgr.on_audio(AudioEvent{.crc32 = 0x55667788, .source_id = 11}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(360));
+    assert(mgr.active_lines().size() == 2);
 }
 
 void test_subtitle_manager_dialogue_focus(const std::filesystem::path& dir) {

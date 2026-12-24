@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "retrocc/event_bus.hpp"
 #include "retrocc/sensor.hpp"
@@ -12,10 +13,11 @@ namespace retrocc::backends::media {
 class MovieSubsSensor final : public ISensor {
 public:
     struct Options {
-        std::string extension{".ogv"};       // e.g. ".ogv" or ".avi"
-        std::string folder_token{"movie"};    // e.g. "movie" or "movies"
-        bool hook_before_open{true};          // emit Open before calling original CreateFile
-        bool track_close_handle{false};       // hook CloseHandle to detect movie end
+        std::string extension{".ogv"};          // e.g. ".ogv" or ".avi"
+        std::string folder_token{"movie"};       // e.g. "movie" or "movies"
+        bool hook_before_open{true};             // emit Open before calling original CreateFile
+        bool track_close_handle{false};          // hook CloseHandle to detect movie end
+        std::vector<std::string> ignore_prefixes{}; // lowercase stem prefixes to ignore (e.g. {"menu_bg_"})
     };
 
     MovieSubsSensor(EventBus& bus, const SrtPlayer& player) : MovieSubsSensor(bus, player, Options{}) {}

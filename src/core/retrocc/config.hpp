@@ -16,6 +16,7 @@ struct Config {
     float gameplay_y{0.84f};
     float movie_y{0.91f};
     float max_audio_distance{0.0f};
+    bool distance_fade{false};
     int ttl_tail_ms{1200};
     bool enable_subtitles{true};
     bool show_speaker{true};
@@ -51,6 +52,9 @@ struct Config {
     float banner_rounding{6.0f};
     float banner_scanline_opacity{0.24f};
     std::string cc_position{"inline"};
+    std::string text_align{"center"}; // "center" | "left"
+    int max_lines{5};                 // 1..10 simultaneously visible dialogue lines
+    int max_wrapped_lines{0};         // 0 = unlimited, 1..20 max visual wrapped lines on screen
     bool slide_animation{true};
     std::string custom_font{};
     // [Input] F8 overlay mouse capture

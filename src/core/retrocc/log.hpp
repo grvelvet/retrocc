@@ -6,8 +6,9 @@
 
 namespace retrocc {
 
-// Directory of the host executable (the game folder).
+// Directory of the host executable (the game folder), or an overridden folder in standalone tools.
 const std::filesystem::path& game_dir();
+void set_game_dir(const std::filesystem::path& dir);
 
 // Base directory for RetroCC assets: <game_dir>/retrocc
 std::filesystem::path retrocc_dir();

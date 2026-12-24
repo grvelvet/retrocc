@@ -25,7 +25,8 @@ public:
 
     void push_line(std::string speaker, std::string text, int priority,
                    std::chrono::milliseconds ttl = std::chrono::seconds(3),
-                   std::uint64_t source_id = 0);
+                   std::uint64_t source_id = 0,
+                   float distance_alpha = 1.0f);
     void push_hud(std::string text, std::chrono::milliseconds ttl = std::chrono::milliseconds(2600));
     void clear_gameplay_lines();
 
@@ -57,6 +58,7 @@ private:
         int priority{0};
         std::uint64_t source_id{0};
         std::uint64_t play_seq{0};
+        float distance_alpha{1.0f};
         std::chrono::steady_clock::time_point shown_at;
         std::chrono::steady_clock::time_point expires;
     };

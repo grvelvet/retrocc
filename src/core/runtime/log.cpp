@@ -24,10 +24,8 @@ std::string& pack_version_storage() {
     return s;
 }
 
-} // namespace
-
-const std::filesystem::path& game_dir() {
-    static const std::filesystem::path dir = [] {
+std::filesystem::path& game_dir_storage() {
+    static std::filesystem::path dir = [] {
         std::wstring buf(MAX_PATH, L'\0');
         for (;;) {
             const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
@@ -37,6 +35,18 @@ const std::filesystem::path& game_dir() {
         return std::filesystem::path(buf).parent_path();
     }();
     return dir;
+}
+
+} // namespace
+
+const std::filesystem::path& game_dir() {
+    return game_dir_storage();
+}
+
+void set_game_dir(const std::filesystem::path& dir) {
+    if (!dir.empty()) {
+        game_dir_storage() = dir;
+    }
 }
 
 std::filesystem::path retrocc_dir() {

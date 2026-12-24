@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "render_backend.hpp"
 #include "retrocc/config.hpp"
@@ -43,6 +44,7 @@ struct ProfileManifest {
     std::string hooks;
     std::string movie_ext{".ogv"};
     std::string movie_dir{"movie"};
+    std::string movie_ignore;
     bool movie_before_open{true};
     bool movie_track_close{false};
 };
@@ -85,6 +87,7 @@ bool parse_manifest_file(const std::filesystem::path& path, ProfileManifest& out
         else if (key == "hooks") out.hooks = to_lower_ascii(val);
         else if (key == "movie_ext" && !val.empty()) out.movie_ext = std::string(val);
         else if (key == "movie_dir") out.movie_dir = std::string(val);
+        else if (key == "movie_ignore") out.movie_ignore = to_lower_ascii(val);
         else if (key == "movie_before_open") out.movie_before_open = (val == "1" || to_lower_ascii(val) == "true");
         else if (key == "movie_track_close") out.movie_track_close = (val == "1" || to_lower_ascii(val) == "true");
     }
@@ -166,12 +169,24 @@ void init() {
 #endif
 #ifdef RETROCC_HOOK_MEDIA
     if (hook_enabled(m, "media")) {
+        std::vector<std::string> ignore_list;
+        std::size_t pos = 0;
+        while (pos < m.movie_ignore.size()) {
+            const auto next = m.movie_ignore.find_first_of(", ", pos);
+            const auto part = (next == std::string::npos)
+                                  ? std::string_view(m.movie_ignore).substr(pos)
+                                  : std::string_view(m.movie_ignore).substr(pos, next - pos);
+            if (!part.empty()) ignore_list.emplace_back(part);
+            if (next == std::string::npos) break;
+            pos = next + 1;
+        }
         h.sensors.push_back(std::make_unique<backends::media::MovieSubsSensor>(
             h.bus, h.srt, backends::media::MovieSubsSensor::Options{
                               .extension = m.movie_ext,
                               .folder_token = m.movie_dir,
                               .hook_before_open = m.movie_before_open,
                               .track_close_handle = m.movie_track_close,
+                              .ignore_prefixes = std::move(ignore_list),
                           }));
     }
 #endif

@@ -37,16 +37,19 @@ bool compact_slider_float(const char* label, float* v, float lo, float hi, const
     return changed;
 }
 
-void compact_slider_int(const char* label, int* v, int lo, int hi) {
+bool compact_slider_int(const char* label, int* v, int lo, int hi) {
+    bool changed = false;
     ImGui::PushID(label);
     ImGui::SetNextItemWidth(kSliderW);
-    ImGui::SliderInt("##sld", v, lo, hi, "", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::SliderInt("##sld", v, lo, hi, "", ImGuiSliderFlags_AlwaysClamp)) changed = true;
     ImGui::SameLine(0.0f, 4.0f);
     ImGui::SetNextItemWidth(kInputW);
     if (ImGui::InputInt(label, v, 0, 0, ImGuiInputTextFlags_CharsDecimal)) {
         *v = std::clamp(*v, lo, hi);
+        changed = true;
     }
     ImGui::PopID();
+    return changed;
 }
 
 bool compact_color_hex(const char* label, std::string& hex, float dr, float dg, float db) {
@@ -202,6 +205,23 @@ void draw_settings_menu(bool& show_menu, const std::vector<std::string>& cached_
                                           &mcfg.max_audio_distance, dist_step, dist_fast, "%.0f")) {
                         mcfg.max_audio_distance = std::clamp(mcfg.max_audio_distance, 0.0f, 1000000.0f);
                     }
+                    {
+                        const char* cur_opts[] = {"auto", "system", "software"};
+                        const char* cur_labels = ru
+                                                     ? "Авто\0Системный\0Программный\0"
+                                                     : "Auto\0System\0Software\0";
+                        int cur_idx = 0;
+                        for (int i = 0; i < 3; ++i) {
+                            if (mcfg.overlay_cursor == cur_opts[i]) {
+                                cur_idx = i;
+                                break;
+                            }
+                        }
+                        ImGui::SetNextItemWidth(kControlW);
+                        if (ImGui::Combo(tr("Overlay Cursor", "Курсор оверлея"), &cur_idx, cur_labels)) {
+                            mcfg.overlay_cursor = cur_opts[cur_idx];
+                        }
+                    }
                 }
                 ImGui::EndChild();
                 ImGui::EndTabItem();
@@ -256,6 +276,18 @@ void draw_settings_menu(bool& show_menu, const std::vector<std::string>& cached_
                     if (compact_slider_float(tr("Font Scale", "Масштаб шрифта"), &mcfg.font_scale, 0.5f, 3.0f, "%.2f")) on_visual_edit();
                     if (compact_slider_float(tr("Gameplay Y", "Позиция в игре (Y)"), &mcfg.gameplay_y, 0.40f, 0.98f, "%.2f")) on_visual_edit();
                     if (compact_slider_float(tr("Movie Y", "Позиция в роликах (Y)"), &mcfg.movie_y, 0.40f, 0.98f, "%.2f")) on_visual_edit();
+                    compact_slider_int(tr("Max Lines", "Макс. реплик"), &mcfg.max_lines, 1, 10);
+                    compact_slider_int(tr("Max Rows (0=all)", "Макс. строк (0=все)"), &mcfg.max_wrapped_lines, 0, 20);
+                    {
+                        const char* align_opts[] = {"center", "left"};
+                        const char* align_labels = ru ? "По центру\0По левому краю\0" : "Center\0Left\0";
+                        int align_idx = (mcfg.text_align == "left") ? 1 : 0;
+                        ImGui::SetNextItemWidth(kControlW);
+                        if (ImGui::Combo(tr("Text Align", "Выравнивание"), &align_idx, align_labels)) {
+                            mcfg.text_align = align_opts[align_idx];
+                            on_visual_edit();
+                        }
+                    }
                     if (ImGui::Checkbox(tr("Slide-In", "Плавное появление"), &mcfg.slide_animation)) on_visual_edit();
 
                     ImGui::Spacing();

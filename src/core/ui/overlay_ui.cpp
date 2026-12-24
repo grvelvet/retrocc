@@ -46,8 +46,9 @@ ImFont* try_load_font(ImGuiIO& io, const std::filesystem::path& p, float px, con
             fc.PixelSnapH = true;
             fc.RasterizerMultiply = 1.42f;
         } else {
-            fc.OversampleH = 2;
-            fc.OversampleV = 2;
+            fc.OversampleH = (px >= 24.0f) ? 1 : 2;
+            fc.OversampleV = 1;
+            fc.PixelSnapH = true;
         }
         return io.Fonts->AddFontFromFileTTF(p.string().c_str(), px, &fc, ranges);
     }
@@ -91,31 +92,29 @@ struct ScopeNearestSampler {
 
 struct PreparedRow {
     bool is_cc{false};
-    bool source_newline{false};
     std::string label;
-    std::string body;
-    std::string source;
+    std::string line1;
+    std::string source_inline;
+    std::vector<std::string> rest_lines;
+    std::vector<float> rest_widths;
+    std::vector<bool> rest_is_source;
     ImVec4 label_col{};
     ImVec4 body_col{};
     ImVec4 source_col{};
     float label_w{0.0f};
-    float body_wrap_w{0.0f};
-    ImVec2 body_sz{};
-    ImVec2 source_sz{};
+    float label_y_off{0.0f};
+    float body_y_off{0.0f};
+    float line1_body_w{0.0f};
+    float line1_w{0.0f};
+    float line1_h{0.0f};
+    float line_h{0.0f};
+    float wrap_w{0.0f};
     float row_w{0.0f};
     float row_h{0.0f};
+    float h_scale{1.0f};
     float alpha{1.0f};
     float slide_px{0.0f};
 };
-
-std::pair<std::string_view, std::string_view> split_quote_source(std::string_view text) {
-    if (!text.ends_with(')')) return {text, {}};
-    const std::size_t pos = text.rfind(" (");
-    if (pos == std::string_view::npos || pos == 0) return {text, {}};
-    const std::string_view tail = text.substr(pos + 2, text.size() - pos - 3);
-    if (tail.empty() || tail.find('(') != std::string_view::npos) return {text, {}};
-    return {text.substr(0, pos), text.substr(pos)};
-}
 
 ImVec2 measure_text(ImFont* font, bool retro, float font_px, float px_scale, float wrap_w, std::string_view sv) {
     if (!retro) {
@@ -124,6 +123,135 @@ ImVec2 measure_text(ImFont* font, bool retro, float font_px, float px_scale, flo
     const float uw = (wrap_w > 0.0f) ? (wrap_w / px_scale) : 0.0f;
     const ImVec2 base = font->CalcTextSizeA(kRetroBasePx, FLT_MAX, uw, sv.data(), sv.data() + sv.size());
     return {std::ceil(base.x) * px_scale, std::ceil(base.y) * px_scale};
+}
+
+// Greedily wraps UTF-8 text on ASCII whitespace into lines fitting `max_w`.
+// On line 0, uses `first_w`; if even the first word does not fit and `allow_empty_first` is true,
+// leaves line 0 empty so the text starts beneath the speaker label.
+std::vector<std::string> wrap_text_lines(ImFont* font, bool retro, float font_px, float px_scale,
+                                         std::string_view text, float first_w, float max_w,
+                                         bool allow_empty_first) {
+    std::vector<std::string> lines;
+    if (text.empty()) return lines;
+
+    auto width_of = [&](std::string_view sv) {
+        return measure_text(font, retro, font_px, px_scale, 0.0f, sv).x;
+    };
+
+    std::size_t pos = 0;
+    bool is_first = true;
+    while (pos <= text.size()) {
+        const float limit = is_first ? first_w : max_w;
+        const std::size_t nl = text.find('\n', pos);
+        const std::size_t seg_end = (nl == std::string_view::npos) ? text.size() : nl;
+        std::string_view seg = text.substr(pos, seg_end - pos);
+        while (!seg.empty() && seg.front() == ' ' && !lines.empty()) {
+            seg.remove_prefix(1);
+            ++pos;
+        }
+        if (seg.empty()) {
+            if (is_first && allow_empty_first) lines.emplace_back();
+            if (nl == std::string_view::npos) break;
+            pos = nl + 1;
+            is_first = false;
+            continue;
+        }
+        if (is_first && allow_empty_first && limit <= 0.0f) {
+            lines.emplace_back();
+            is_first = false;
+            continue;
+        }
+        if (limit <= 0.0f || width_of(seg) <= limit) {
+            lines.emplace_back(seg);
+            if (nl == std::string_view::npos) break;
+            pos = nl + 1;
+            is_first = false;
+            continue;
+        }
+
+        // Find the longest prefix ending at a word boundary that fits within `limit`.
+        std::size_t best_break = 0;
+        std::size_t cur = 0;
+        while (cur < seg.size()) {
+            const std::size_t sp = seg.find(' ', cur);
+            const std::size_t word_end = (sp == std::string_view::npos) ? seg.size() : sp;
+            if (width_of(seg.substr(0, word_end)) <= limit) {
+                best_break = word_end;
+                if (sp == std::string_view::npos) break;
+                cur = sp + 1;
+            } else {
+                break;
+            }
+        }
+
+        if (best_break == 0) {
+            if (is_first && allow_empty_first) {
+                lines.emplace_back();
+                is_first = false;
+                continue;
+            }
+            // Single word wider than limit: keep the whole word together so we never split UTF-8.
+            const std::size_t sp = seg.find(' ');
+            best_break = (sp == std::string_view::npos) ? seg.size() : sp;
+        }
+
+        std::string_view out_line = seg.substr(0, best_break);
+        while (!out_line.empty() && out_line.back() == ' ') out_line.remove_suffix(1);
+        lines.emplace_back(out_line);
+
+        pos += best_break;
+        while (pos < seg_end && text[pos] == ' ') ++pos;
+        if (pos == seg_end && nl != std::string_view::npos) ++pos;
+        else if (pos >= text.size()) break;
+        is_first = false;
+    }
+    return lines;
+}
+
+// Wraps text into balanced lines (minimizing ragged right edge / orphan words) without increasing line count.
+std::vector<std::string> wrap_text_balanced(ImFont* font, bool retro, float font_px, float px_scale,
+                                            std::string_view text, float label_w, float max_w,
+                                            bool allow_empty_first) {
+    const float first_w = std::max(0.0f, max_w - label_w);
+    auto best = wrap_text_lines(font, retro, font_px, px_scale, text, first_w, max_w, allow_empty_first);
+    if (best.size() < 2 || text.find('\n') != std::string_view::npos || best.front().empty()) {
+        return best;
+    }
+
+    const std::size_t target_n = best.size();
+    float lo = std::max(max_w * 0.45f, label_w + 80.0f);
+    float hi = max_w;
+    if (lo >= hi) return best;
+
+    for (int iter = 0; iter < 8; ++iter) {
+        const float mid = (lo + hi) * 0.5f;
+        const float mid_first = mid - label_w;
+        auto cand = wrap_text_lines(font, retro, font_px, px_scale, text, mid_first, mid, false);
+        if (cand.size() == target_n && !cand.front().empty()) {
+            best = std::move(cand);
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    return best;
+}
+
+float scaled_ascent(ImFont* font, bool retro, float font_px, float px_scale) {
+    if (!font) return 0.0f;
+    const float target_px = retro ? kRetroBasePx : font_px;
+    ImFontBaked* baked = font->GetFontBaked(target_px);
+    if (!baked) return 0.0f;
+    return baked->Ascent * (retro ? px_scale : 1.0f);
+}
+
+std::pair<std::string_view, std::string_view> split_quote_source(std::string_view text) {
+    if (!text.ends_with(')')) return {text, {}};
+    const std::size_t pos = text.rfind(" (");
+    if (pos == std::string_view::npos || pos == 0) return {text, {}};
+    const std::string_view tail = text.substr(pos + 2, text.size() - pos - 3);
+    if (tail.empty() || tail.find('(') != std::string_view::npos) return {text, {}};
+    return {text.substr(0, pos), text.substr(pos)};
 }
 
 float retro_pixel_scale(float screen_h, float user_scale) {
@@ -170,7 +298,7 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
 
     const UINT h = screen_height ? screen_height : 1080u;
     // Bake Modern fonts with 1.35x headroom so raising font_scale in F8 stays crisp.
-    const float bake_px = std::clamp(std::round(static_cast<float>(h) * 0.032f * std::max(config().font_scale, 1.35f)), 32.0f, 68.0f);
+    const float bake_px = std::clamp(std::round(static_cast<float>(h) * 0.032f * std::max(config().font_scale, 1.35f)), 32.0f, 128.0f);
     const std::filesystem::path& win_fonts = windows_fonts_dir();
 
     auto load_ui_font = [&] {
@@ -297,7 +425,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
     if (cfg.enable_subtitles && !active_subs->lines.empty()) {
         const float font_px = retro
                                   ? (kRetroBasePx * px_scale)
-                                  : std::clamp(std::round(io.DisplaySize.y * 0.0265f * cfg.font_scale), 16.0f, 68.0f);
+                                  : std::clamp(std::round(io.DisplaySize.y * 0.0265f * cfg.font_scale), 16.0f, 128.0f);
         ImFont* f_reg = retro ? retro_regular_ : font_regular_;
         ImFont* f_bold = retro ? retro_bold_ : font_bold_;
         ImFont* f_ital = retro ? retro_italic_ : font_italic_;
@@ -311,6 +439,13 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
         std::vector<const SubtitleLine*> top_cc;
         rows.reserve(active_subs->lines.size());
         const bool separate_cc = (cfg.cc_position != "inline");
+        const bool align_left = (cfg.text_align == "left");
+        const float reg_line_h = measure_text(f_reg, retro, font_px, px_scale, 0.0f, "A").y;
+        const float bold_asc = scaled_ascent(f_bold, retro, font_px, px_scale);
+        const float reg_asc = scaled_ascent(f_reg, retro, font_px, px_scale);
+        const float base_asc = std::max(bold_asc, reg_asc);
+        const float slide_cap = retro ? snap_px(std::min(3.0f * px_scale, pad_y * 0.85f), px_scale)
+                                      : std::min(6.0f, std::max(2.0f, pad_y * 0.8f));
         float max_row_w = 0.0f;
         float total_h = 0.0f;
         float max_alpha = 0.0f;
@@ -323,102 +458,211 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
             }
             PreparedRow r{};
             r.alpha = l.alpha;
+            const float ht = std::clamp(l.alpha, 0.0f, 1.0f);
+            r.h_scale = ht * ht * (3.0f - 2.0f * ht);
             r.slide_px = cfg.slide_animation
-                             ? (retro ? snap_px(l.slide * 3.0f * px_scale, px_scale) : std::round(l.slide * 5.0f))
+                             ? (retro ? snap_px(l.slide * slide_cap, px_scale) : (l.slide * slide_cap))
                              : 0.0f;
+            r.wrap_w = max_wrap_w;
+            r.line_h = reg_line_h;
             max_alpha = std::max(max_alpha, l.alpha);
             const float text_a = l.alpha * std::clamp(cfg.text_opacity, 0.10f, 1.0f);
 
             if (l.speaker == "CC") {
                 r.is_cc = true;
-                r.body = l.text;
                 r.body_col = {pal.cc.x, pal.cc.y, pal.cc.z, text_a};
-                r.body_wrap_w = max_wrap_w;
-                r.body_sz = measure_text(f_ital, retro, font_px, px_scale, r.body_wrap_w, r.body);
-                r.row_w = r.body_sz.x;
-                r.row_h = r.body_sz.y;
+                r.line_h = measure_text(f_ital, retro, font_px, px_scale, 0.0f, "A").y;
+                r.rest_lines = wrap_text_balanced(f_ital, retro, font_px, px_scale, l.text, 0.0f, max_wrap_w, false);
+                r.rest_widths.reserve(r.rest_lines.size());
+                for (const auto& ln : r.rest_lines) {
+                    const float w = measure_text(f_ital, retro, font_px, px_scale, 0.0f, ln).x;
+                    r.rest_widths.push_back(w);
+                    r.row_w = std::max(r.row_w, w);
+                }
+                r.row_h = r.rest_lines.empty() ? r.line_h : (r.line_h * static_cast<float>(r.rest_lines.size()));
             } else {
                 const auto [main_sv, src_sv] = split_quote_source(l.text);
-                r.body = std::string(main_sv);
+                std::string source_str;
                 if (cfg.show_quote_sources && !src_sv.empty()) {
-                    r.source = std::string(src_sv);
+                    source_str = std::string(src_sv);
                     r.source_col = {pal.source.x, pal.source.y, pal.source.z, text_a * 0.85f};
                 }
 
+                r.body_col = {pal.text.x, pal.text.y, pal.text.z, text_a};
                 float label_h = 0.0f;
                 if (cfg.show_speaker && !l.speaker.empty()) {
                     std::string label_buf;
                     r.label = std::format("{}: ", speaker_label(l.speaker, dict, label_buf));
                     r.label_col = speaker_color(l.speaker, text_a, dict, pal.text);
-                    r.body_col = {pal.text.x, pal.text.y, pal.text.z, text_a};
                     const ImVec2 lsz = measure_text(f_bold, retro, font_px, px_scale, 0.0f, r.label);
                     r.label_w = lsz.x;
                     label_h = lsz.y;
-                    r.body_wrap_w = std::max(120.0f, max_wrap_w - r.label_w);
-                } else {
-                    r.body_col = {pal.text.x, pal.text.y, pal.text.z, text_a};
-                    r.body_wrap_w = max_wrap_w;
+                    r.label_y_off = std::round(base_asc - bold_asc);
+                    r.body_y_off = std::round(base_asc - reg_asc);
                 }
 
-                r.body_sz = measure_text(f_reg, retro, font_px, px_scale, r.body_wrap_w, r.body);
-                float text_w = r.body_sz.x;
-                float text_h = r.body_sz.y;
+                // First line shares space with speaker label; subsequent lines wrap full width beneath it.
+                const float rem_w = max_wrap_w - r.label_w;
+                const bool allow_empty_first = !r.label.empty() && rem_w < 120.0f;
+                auto wrapped = wrap_text_balanced(f_reg, retro, font_px, px_scale, main_sv,
+                                                  r.label_w, max_wrap_w, allow_empty_first);
+                if (!wrapped.empty()) {
+                    r.line1 = std::move(wrapped.front());
+                    r.line1_body_w = r.line1.empty() ? 0.0f : measure_text(f_reg, retro, font_px, px_scale, 0.0f, r.line1).x;
+                    for (std::size_t i = 1; i < wrapped.size(); ++i) {
+                        r.rest_lines.push_back(std::move(wrapped[i]));
+                        r.rest_is_source.push_back(false);
+                    }
+                }
+                r.line1_w = r.label_w + r.line1_body_w;
 
-                if (!r.source.empty()) {
-                    const float line_h = measure_text(f_reg, retro, font_px, px_scale, 0.0f, "A").y;
-                    r.source_sz = measure_text(f_reg, retro, font_px, px_scale, 0.0f, r.source);
-                    const bool fits_inline = (r.body_sz.y <= line_h * 1.25f) && (r.body_sz.x + r.source_sz.x <= r.body_wrap_w);
-                    if (fits_inline) {
-                        text_w += r.source_sz.x;
-                        text_h = std::max(text_h, r.source_sz.y);
+                if (!source_str.empty()) {
+                    const float src_w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, source_str).x;
+                    if (r.rest_lines.empty() && r.line1_w + src_w <= max_wrap_w) {
+                        r.source_inline = std::move(source_str);
+                        r.line1_w += src_w;
                     } else {
-                        r.source_newline = true;
-                        if (r.source.front() == ' ') r.source.erase(0, 1);
-                        r.source_sz = measure_text(f_reg, retro, font_px, px_scale, r.body_wrap_w, r.source);
-                        text_w = std::max(text_w, r.source_sz.x);
-                        text_h += r.source_sz.y;
+                        if (source_str.front() == ' ') source_str.erase(0, 1);
+                        auto src_lines = wrap_text_lines(f_reg, retro, font_px, px_scale, source_str,
+                                                         max_wrap_w, max_wrap_w, false);
+                        for (auto& sl : src_lines) {
+                            r.rest_lines.push_back(std::move(sl));
+                            r.rest_is_source.push_back(true);
+                        }
                     }
                 }
 
-                r.row_w = r.label_w + text_w;
-                r.row_h = std::max(label_h, text_h);
+                r.rest_widths.reserve(r.rest_lines.size());
+                r.row_w = r.line1_w;
+                for (const auto& ln : r.rest_lines) {
+                    const float w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, ln).x;
+                    r.rest_widths.push_back(w);
+                    r.row_w = std::max(r.row_w, w);
+                }
+                const float line1_h_val = std::max(label_h, r.line_h) + r.body_y_off;
+                r.line1_h = line1_h_val;
+                r.row_h = line1_h_val + r.line_h * static_cast<float>(r.rest_lines.size());
             }
 
-            max_row_w = std::max(max_row_w, r.row_w);
-            if (!rows.empty()) total_h += line_gap;
-            total_h += r.row_h;
             rows.push_back(std::move(r));
+        }
+
+        // Enforce hard cap on total visual wrapped lines (keeps newest rows; truncates the newest row with "…" if it alone exceeds cap).
+        if (cfg.max_wrapped_lines > 0 && !rows.empty()) {
+            const std::size_t cap = static_cast<std::size_t>(std::clamp(cfg.max_wrapped_lines, 1, 20));
+            std::vector<PreparedRow> kept;
+            kept.reserve(rows.size());
+            std::size_t used = 0;
+            for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+                const std::size_t row_lines = it->is_cc
+                                                  ? std::max<std::size_t>(1, it->rest_lines.size())
+                                                  : (1 + it->rest_lines.size());
+                if (used >= cap) break;
+                if (used + row_lines <= cap) {
+                    used += row_lines;
+                    kept.push_back(std::move(*it));
+                } else if (kept.empty()) {
+                    PreparedRow trimmed = std::move(*it);
+                    const std::size_t allow = cap;
+                    constexpr const char* kEllipsis = "\xE2\x80\xA6";
+                    if (trimmed.is_cc) {
+                        if (trimmed.rest_lines.size() > allow) {
+                            trimmed.rest_lines.resize(allow);
+                            trimmed.rest_widths.resize(allow);
+                            trimmed.rest_lines.back() += kEllipsis;
+                            trimmed.rest_widths.back() = measure_text(f_ital, retro, font_px, px_scale, 0.0f, trimmed.rest_lines.back()).x;
+                            trimmed.row_w = 0.0f;
+                            for (float w : trimmed.rest_widths) trimmed.row_w = std::max(trimmed.row_w, w);
+                            trimmed.row_h = trimmed.line_h * static_cast<float>(trimmed.rest_lines.size());
+                        }
+                    } else if (allow == 1) {
+                        trimmed.rest_lines.clear();
+                        trimmed.rest_widths.clear();
+                        trimmed.rest_is_source.clear();
+                        trimmed.source_inline.clear();
+                        if (!trimmed.line1.empty()) {
+                            trimmed.line1 += kEllipsis;
+                            trimmed.line1_body_w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, trimmed.line1).x;
+                        }
+                        trimmed.line1_w = trimmed.label_w + trimmed.line1_body_w;
+                        trimmed.row_w = trimmed.line1_w;
+                        trimmed.row_h = trimmed.line1_h;
+                    } else {
+                        const std::size_t keep_rest = allow - 1;
+                        if (trimmed.rest_lines.size() > keep_rest) {
+                            trimmed.rest_lines.resize(keep_rest);
+                            trimmed.rest_widths.resize(keep_rest);
+                            if (trimmed.rest_is_source.size() > keep_rest) trimmed.rest_is_source.resize(keep_rest);
+                            trimmed.rest_lines.back() += kEllipsis;
+                            trimmed.rest_widths.back() = measure_text(f_reg, retro, font_px, px_scale, 0.0f, trimmed.rest_lines.back()).x;
+                            trimmed.row_w = trimmed.line1_w;
+                            for (float w : trimmed.rest_widths) trimmed.row_w = std::max(trimmed.row_w, w);
+                            trimmed.row_h = trimmed.line1_h + trimmed.line_h * static_cast<float>(trimmed.rest_lines.size());
+                        }
+                    }
+                    used = allow;
+                    kept.push_back(std::move(trimmed));
+                }
+            }
+            std::reverse(kept.begin(), kept.end());
+            rows = std::move(kept);
+        }
+
+        max_row_w = 0.0f;
+        total_h = 0.0f;
+        max_alpha = 0.0f;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
+            max_row_w = std::max(max_row_w, r.row_w);
+            max_alpha = std::max(max_alpha, r.alpha);
+            if (i > 0) total_h += line_gap * r.h_scale;
+            total_h += r.row_h * r.h_scale;
         }
 
         if (!rows.empty()) {
             const float center_x = std::round(io.DisplaySize.x * 0.5f);
+            const float content_left = std::round(center_x - max_row_w * 0.5f);
             const float anchor_y = io.DisplaySize.y * (active_subs->movie_mode ? cfg.movie_y : cfg.gameplay_y);
             const float banner_bottom = retro ? snap_px(anchor_y, px_scale) : std::round(anchor_y);
-            const float banner_top = banner_bottom - total_h - pad_y * 2.0f;
+            const float banner_top = retro ? (banner_bottom - total_h - pad_y * 2.0f) : std::round(banner_bottom - total_h - pad_y * 2.0f);
 
             draw_banner_with_hook(hooks_, {dl, BannerKind::Subtitle, retro, center_x, banner_top, banner_bottom, max_row_w, px_scale, max_alpha});
 
             ScopeNearestSampler sampler_guard(dl, retro);
             float cur_y = banner_top + pad_y;
             for (const auto& r : rows) {
-                const float row_x = std::round(center_x - r.row_w * 0.5f);
-                const float y = std::round(cur_y + r.slide_px);
+                const float base_y = retro ? snap_px(cur_y + r.slide_px, px_scale) : std::round(cur_y + r.slide_px);
                 if (r.is_cc) {
-                    overlay_detail::draw_styled_text(dl, retro, f_ital, font_px, px_scale, {row_x, y}, r.body_col, r.body, r.body_wrap_w);
-                } else {
-                    if (!r.label.empty()) {
-                        overlay_detail::draw_styled_text(dl, retro, f_bold, font_px, px_scale, {row_x, y}, r.label_col, r.label);
+                    float ly = base_y;
+                    for (std::size_t i = 0; i < r.rest_lines.size(); ++i) {
+                        const float lx = align_left ? content_left : std::round(center_x - r.rest_widths[i] * 0.5f);
+                        overlay_detail::draw_styled_text(dl, retro, f_ital, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, r.body_col, r.rest_lines[i]);
+                        ly += r.line_h;
                     }
-                    overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, {row_x + r.label_w, y}, r.body_col, r.body, r.body_wrap_w);
-                    if (!r.source.empty()) {
-                        const ImVec2 sp = r.source_newline
-                                              ? ImVec2{row_x + r.label_w, y + r.body_sz.y}
-                                              : ImVec2{row_x + r.label_w + r.body_sz.x, y};
-                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, sp, r.source_col, r.source,
-                                                         r.source_newline ? r.body_wrap_w : 0.0f);
+                } else {
+                    const float l1_x = align_left ? content_left : std::round(center_x - r.line1_w * 0.5f);
+                    if (!r.label.empty()) {
+                        overlay_detail::draw_styled_text(dl, retro, f_bold, font_px, px_scale,
+                                                         {l1_x, base_y + r.label_y_off}, r.label_col, r.label);
+                    }
+                    if (!r.line1.empty()) {
+                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale,
+                                                         {std::round(l1_x + r.label_w), base_y + r.body_y_off}, r.body_col, r.line1);
+                    }
+                    if (!r.source_inline.empty()) {
+                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale,
+                                                         {std::round(l1_x + r.label_w + r.line1_body_w), base_y + r.body_y_off},
+                                                         r.source_col, r.source_inline);
+                    }
+                    float ly = base_y + r.line1_h;
+                    for (std::size_t i = 0; i < r.rest_lines.size(); ++i) {
+                        const float lx = align_left ? content_left : std::round(center_x - r.rest_widths[i] * 0.5f);
+                        const ImVec4& col = (i < r.rest_is_source.size() && r.rest_is_source[i]) ? r.source_col : r.body_col;
+                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, col, r.rest_lines[i]);
+                        ly += r.line_h;
                     }
                 }
-                cur_y += r.row_h + line_gap;
+                cur_y += (r.row_h + line_gap) * r.h_scale;
             }
         }
 
@@ -450,12 +694,16 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                     cy = snap_px(cy, px_scale);
                 }
 
+                const float cc_slide = cfg.slide_animation
+                                           ? (retro ? snap_px(l->slide * 2.0f * px_scale, px_scale) : (l->slide * 5.0f))
+                                           : 0.0f;
+                const float draw_cy = retro ? (cy - cc_slide) : std::round(cy - cc_slide);
                 const float a = l->alpha * 0.88f;
                 const ImU32 bg = ImGui::ColorConvertFloat4ToU32({cc_pal.fill.x * 0.75f, cc_pal.fill.y * 0.75f, cc_pal.fill.z * 0.75f, 0.52f * a});
-                dl->AddRectFilled({bx, cy}, {bx + box_w, cy + box_h}, bg, retro ? 0.0f : cc_pal.rounding);
+                dl->AddRectFilled({bx, draw_cy}, {bx + box_w, draw_cy + box_h}, bg, retro ? 0.0f : cc_pal.rounding);
 
                 const ImVec4 col{cc_pal.cc.x, cc_pal.cc.y, cc_pal.cc.z, a * std::clamp(cfg.text_opacity, 0.10f, 1.0f)};
-                overlay_detail::draw_styled_text(dl, retro, f_reg, cc_px, px_scale, {bx + cc_pad_x, cy + cc_pad_y}, col, l->text, cc_wrap);
+                overlay_detail::draw_styled_text(dl, retro, f_reg, cc_px, px_scale, {bx + cc_pad_x, draw_cy + cc_pad_y}, col, l->text, cc_wrap);
                 cy += box_h + cc_gap;
             }
         }
@@ -465,7 +713,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
     if (!hud.empty()) {
         const float font_px = retro
                                   ? (kRetroBasePx * px_scale)
-                                  : std::clamp(std::round(io.DisplaySize.y * 0.0225f * cfg.font_scale), 14.0f, 56.0f);
+                                  : std::clamp(std::round(io.DisplaySize.y * 0.0225f * cfg.font_scale), 14.0f, 96.0f);
         ImFont* font = retro ? retro_bold_ : font_bold_;
         const float line_gap = retro ? (2.0f * px_scale) : std::round(font_px * 0.20f);
         const float pad_y = retro ? (4.0f * px_scale) : std::round(font_px * 0.28f);
@@ -499,7 +747,8 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 const auto& l = hud[i];
                 const ImVec2& sz = sizes[i];
                 const float x = std::round(center_x - sz.x * 0.5f);
-                const float y = std::round(cur_y - l.slide * 4.0f);
+                const float hud_slide = cfg.slide_animation ? (l.slide * 4.0f) : 0.0f;
+                const float y = retro ? snap_px(cur_y - hud_slide, px_scale) : std::round(cur_y - hud_slide);
                 const ImVec4 col{hud_pal.hud.x, hud_pal.hud.y, hud_pal.hud.z, l.alpha};
                 overlay_detail::draw_styled_text(dl, retro, font, font_px, px_scale, {x, y}, col, l.text, wrap_w);
                 cur_y += sz.y + line_gap;
@@ -511,7 +760,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
     if (doc && !doc->body.empty()) {
         const float font_px = retro
                                   ? (kRetroBasePx * px_scale)
-                                  : std::clamp(std::round(io.DisplaySize.y * 0.023f * cfg.font_scale), 14.0f, 56.0f);
+                                  : std::clamp(std::round(io.DisplaySize.y * 0.023f * cfg.font_scale), 14.0f, 96.0f);
         ImFont* f_reg = retro ? retro_regular_ : font_regular_;
         ImFont* f_bold = retro ? retro_bold_ : font_bold_;
         const float center_x = std::round(io.DisplaySize.x * 0.5f);
@@ -534,11 +783,11 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
             float cy = top_y + pad_y;
             if (!doc->title.empty()) {
                 const float tx = std::round(center_x - tsz.x * 0.5f);
-                overlay_detail::draw_styled_text(dl, retro, f_bold, font_px, px_scale, {tx, cy}, {doc_pal.hud.x, doc_pal.hud.y, doc_pal.hud.z, doc->alpha}, doc->title, wrap_w);
+                overlay_detail::draw_styled_text(dl, retro, f_bold, font_px, px_scale, {tx, retro ? cy : std::round(cy)}, {doc_pal.hud.x, doc_pal.hud.y, doc_pal.hud.z, doc->alpha}, doc->title, wrap_w);
                 cy += tsz.y + gap;
             }
             const float bx = std::round(center_x - bsz.x * 0.5f);
-            overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, {bx, cy}, {doc_pal.text.x, doc_pal.text.y, doc_pal.text.z, doc->alpha}, doc->body, wrap_w);
+            overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, {bx, retro ? cy : std::round(cy)}, {doc_pal.text.x, doc_pal.text.y, doc_pal.text.z, doc->alpha}, doc->body, wrap_w);
         }
     }
 

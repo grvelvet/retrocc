@@ -70,6 +70,10 @@ void on_file_open(const std::filesystem::path& path, HANDLE h) noexcept {
         if (!is_movie_path(path)) return;
 
         const std::string stem = path_to_utf8(path.stem());
+        const std::string stem_low = to_lower_ascii(stem);
+        for (const auto& pfx : s.opts.ignore_prefixes) {
+            if (!pfx.empty() && stem_low.starts_with(to_lower_ascii(pfx))) return;
+        }
         const std::string parent = path_to_utf8(path.parent_path().filename());
         const auto movies_dir = retrocc_dir() / "lang" / config().lang / "movies";
         auto srt_path = movies_dir / (stem + ".srt");

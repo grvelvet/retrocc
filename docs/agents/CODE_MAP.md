@@ -44,7 +44,8 @@ RetroCC/
 └── tools/
     ├── dict_tool.py                 # Unified modder CLI/TUI: probe, init, build (audio/archive + Whisper/ASR + merge), align, fingerprint, check (--fix), package, tui
     ├── check_isolation.py           # Standalone CI guard: verifies zero game-specific leakage in core/ and cross-game isolation in games/
-    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py` [`.asi` under `mss/` only], `audio_fp.py`, `tsv_validate.py`, `srt_align.py`, `packager.py`, `tui.py`)
+    ├── previewer/main.cpp           # Standalone Win32+DX11 overlay previewer (`-DRETROCC_BUILD_PREVIEW=ON`, links retrocc_core directly)
+    ├── lib/                         # Modular helpers for dict_tool.py (`pe_probe.py` [`.asi` under `mss/` only, skips DLLs > 20 MB], `audio_fp.py`, `tsv_validate.py`, `srt_align.py`, `packager.py`, `tui.py`)
     └── requirements.txt             # Optional Python dependencies (av, numpy, faster-whisper)
 ```
 
@@ -86,10 +87,11 @@ RetroCC/
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
 Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem; `sounds_by_name_` indexes both full lowercase `sfx_define` and its bare stem via `try_emplace`) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
-- `TTL = clamp(max(duration_sec * 1000 + tail_ms, utf8_chars * 50), 1500, 30000)` ms (`tail_ms = 1200` in `[Subtitles]`); new line from same non-`CC` speaker fades previous line (`kFadeOutMs`).
+- `TTL = clamp(max(duration_sec * 1000 + tail_ms, utf8_chars * 50), 1500, 30000)` ms (`tail_ms = 1200` in `[Subtitles]`); when both entries carry non-zero `source_id`, only matching `source_id` fades previous line (falls back to same non-`CC` speaker otherwise).
 
 ### `SubtitleManager` Rules (`src/core/subs/subtitle_manager.cpp`)
-- `kMaxLines = 5`, `kFadeInMs = 130`, `kFadeOutMs = 320`.
+- `kMaxLines` configurable via `max_lines` (`1..10`, default `5`; separate top `[CC]` bucket capped at `4`), `max_wrapped_lines` (`0` = unlimited, `1..20`, balanced wrapping + `…` truncation on newest row), `kSubtitleFadeInMs = 130`, `kSubtitleFadeOutMs = 320` (shared ease-out helper `compute_subtitle_anim` in `util.hpp`).
+- Distance culling & fade: `max_distance` and `distance_fade` (linear `1.0 → 0.35` over `0.5 * max_distance .. max_distance`) apply only to non-relative audio with `priority < 7` (story dialogue `>= 7` is preserved).
 - Fallback resolver: `set_fallback_resolver(fn)` is invoked on audio lookup miss (when `resource_name` is empty) to resolve an engine-level sound name and retry lookup cleanly without duplicate `recent_audio()` entries.
 - Eviction: when full, replaces minimum-`priority` entry if `victim->priority <= incoming.priority`.
 - Dialogue focus: while any active (not fading out) entry has `priority >= 7`, incoming `priority <= 5` non-`CC` lines are skipped; when a new `priority >= 7` line is added, existing `priority <= 5` non-`CC` lines softly fade (`kFadeOutMs`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
@@ -101,7 +103,7 @@ Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_nam
 
 ### Runtime Files (`<game_dir>/retrocc/`)
 - `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/dict_tool.py package` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
-- `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback; initial `lang` set here applies only before `config.ini` is created); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
+- `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback; initial `lang` set here applies only before `config.ini` is created); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_ignore`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
 - `config.ini` — auto-created on first run; logs go to `<game_dir>/retrocc.log`.
 - `lang/<lang>/subtitles.tsv` — UTF-8, **header on line 1 (always skipped)**, 8–9 tab columns:
   `crc32_u8  sfx_id  sfx_define  speaker  duration_sec  priority  text_en  text_ru  [fingerprint]` (`crc32_u8` may be `-` or `0` if matched by `sfx_id`/`sfx_define`; 9th column `fingerprint` is optional and can also live in sidecar `fingerprints.tsv`).

@@ -6,14 +6,14 @@
 
 #include "retrocc/config.hpp"
 #include "retrocc/log.hpp"
+#include "retrocc/util.hpp"
 
 namespace retrocc {
 namespace {
 
-constexpr std::size_t kMaxLines = 5;
+constexpr std::size_t kMaxSeparateCcLines = 4;
 constexpr std::size_t kMaxRecentAudio = 120;
-constexpr float kFadeInMs = 130.0f;
-constexpr float kFadeOutMs = 320.0f;
+constexpr float kFadeOutMs = kSubtitleFadeOutMs;
 constexpr auto kCombatTextCooldown = std::chrono::milliseconds(3500);
 constexpr auto kVoiceCrcCooldown = std::chrono::milliseconds(2000);
 
@@ -54,11 +54,8 @@ std::pair<float, float> compute_anim(std::chrono::steady_clock::time_point now,
                                      std::chrono::steady_clock::time_point expires) {
     const float age_ms = std::chrono::duration<float, std::milli>(now - shown_at).count();
     const float rem_ms = std::chrono::duration<float, std::milli>(expires - now).count();
-    const float fade_in = std::clamp(age_ms / kFadeInMs, 0.0f, 1.0f);
-    const float fade_out = std::clamp(rem_ms / kFadeOutMs, 0.0f, 1.0f);
-    const float alpha = std::min(fade_in, fade_out);
-    const float slide = 1.0f - (fade_in * fade_in);
-    return {alpha, slide};
+    const auto a = compute_subtitle_anim(age_ms, rem_ms);
+    return {a.alpha, a.slide};
 }
 
 } // namespace
@@ -86,7 +83,7 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
     }
     if (ev.kind != AudioEvent::Kind::Play) return;
     const float max_dist = config().max_audio_distance;
-    if (max_dist > 0.0f && !ev.is_relative && ev.distance >= max_dist) return;
+    const bool beyond_max_dist = (max_dist > 0.0f && !ev.is_relative && ev.distance >= max_dist);
 
     const AudioEvent* effective = &ev;
     AudioEvent resolved_storage;
@@ -100,6 +97,8 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
             entry = dict.find_sound(*effective, &match_kind);
         }
     }
+
+    if (beyond_max_dist && (!entry || entry->priority < 7)) return;
 
     if (entry) {
         std::string text = entry->text;
@@ -118,7 +117,15 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
                 if (!passes_cooldown(crc_seen_, key, now, kVoiceCrcCooldown)) return;
             }
         }
-        push_line(entry->speaker, std::move(text), entry->priority, entry->ttl, effective->source_id);
+        float distance_alpha = 1.0f;
+        if (config().distance_fade && max_dist > 0.0f && !effective->is_relative && entry->priority < 7) {
+            const float fade_start = max_dist * 0.5f;
+            if (effective->distance > fade_start) {
+                const float t = std::clamp((effective->distance - fade_start) / (max_dist - fade_start), 0.0f, 1.0f);
+                distance_alpha = 1.0f - (t * 0.65f);
+            }
+        }
+        push_line(entry->speaker, std::move(text), entry->priority, entry->ttl, effective->source_id, distance_alpha);
     } else {
         recent_audio_.push_front({effective->crc32, effective->sfx_id, effective->audio_fp, false, "MISS",
                                   effective->is_relative, effective->distance, effective->pan, {},
@@ -142,7 +149,8 @@ void SubtitleManager::on_ui_text(const UiTextEvent& ev, const Dictionary& dict) 
 }
 
 void SubtitleManager::push_line(std::string speaker, std::string text, int priority,
-                                std::chrono::milliseconds ttl, std::uint64_t source_id) {
+                                std::chrono::milliseconds ttl, std::uint64_t source_id,
+                                float distance_alpha) {
     const auto& cfg = config();
     if (!cfg.enable_enemies && priority == 2) return;
     if (!cfg.enable_announcer && (speaker == "Announcer" || priority == 3)) return;
@@ -167,6 +175,7 @@ void SubtitleManager::push_line(std::string speaker, std::string text, int prior
             if (priority >= 8 || speaker == "Announcer") {
                 e.expires = std::max(e.expires, expires);
                 if (source_id != 0) e.source_id = source_id;
+                e.distance_alpha = std::clamp(distance_alpha, 0.1f, 1.0f);
                 e.play_seq = next_play_seq_++;
             }
             return;
@@ -179,27 +188,57 @@ void SubtitleManager::push_line(std::string speaker, std::string text, int prior
 
     if (speaker != "CC") {
         for (auto& e : entries_) {
-            if (e.speaker == speaker || (priority >= 7 && e.speaker != "CC" && e.priority <= 5)) {
+            const bool same_source = (source_id != 0 && e.source_id != 0)
+                                         ? (e.source_id == source_id)
+                                         : (e.speaker == speaker);
+            const bool dialogue_preempts_bark = (priority >= 7 && e.speaker != "CC" && e.priority <= 5);
+            if (same_source || dialogue_preempts_bark) {
                 e.expires = std::min(e.expires, fade_end);
             }
         }
     }
 
-    if (entries_.size() >= kMaxLines) {
-        auto victim = std::ranges::min_element(entries_, [fade_end](const Entry& a, const Entry& b) {
-            const bool a_fading = a.expires <= fade_end;
-            const bool b_fading = b.expires <= fade_end;
-            if (a_fading != b_fading) return a_fading;
-            if (a.priority != b.priority) return a.priority < b.priority;
-            return a.play_seq < b.play_seq;
-        });
-        if (victim != entries_.end()) {
-            if (victim->priority > priority && victim->expires > fade_end) return;
-            entries_.erase(victim);
+    const bool separate_cc = (cfg.cc_position != "inline");
+    const bool incoming_sep_cc = (separate_cc && speaker == "CC");
+    const std::size_t line_limit = incoming_sep_cc
+                                       ? kMaxSeparateCcLines
+                                       : static_cast<std::size_t>(std::clamp(cfg.max_lines, 1, 10));
+    auto in_same_bucket = [separate_cc, incoming_sep_cc](const Entry& e) {
+        return (separate_cc && e.speaker == "CC") == incoming_sep_cc;
+    };
+    auto bucket_count = [&]() {
+        std::size_t count = 0;
+        for (const auto& e : entries_) {
+            if (in_same_bucket(e)) ++count;
         }
+        return count;
+    };
+
+    while (bucket_count() >= line_limit) {
+        auto victim = entries_.end();
+        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+            if (!in_same_bucket(*it)) continue;
+            if (victim == entries_.end()) {
+                victim = it;
+                continue;
+            }
+            const bool a_fading = it->expires <= fade_end;
+            const bool b_fading = victim->expires <= fade_end;
+            if (a_fading != b_fading) {
+                if (a_fading) victim = it;
+            } else if (it->priority != victim->priority) {
+                if (it->priority < victim->priority) victim = it;
+            } else if (it->play_seq < victim->play_seq) {
+                victim = it;
+            }
+        }
+        if (victim == entries_.end()) break;
+        if (victim->priority > priority && victim->expires > fade_end) return;
+        entries_.erase(victim);
     }
 
-    entries_.push_back({std::move(speaker), std::move(text), priority, source_id, next_play_seq_++, now, expires});
+    entries_.push_back({std::move(speaker), std::move(text), priority, source_id, next_play_seq_++,
+                        std::clamp(distance_alpha, 0.1f, 1.0f), now, expires});
 }
 
 void SubtitleManager::push_hud(std::string text, std::chrono::milliseconds ttl) {
@@ -236,11 +275,24 @@ void SubtitleManager::active_lines(std::vector<SubtitleLine>& out) const {
     const auto now = std::chrono::steady_clock::now();
     std::erase_if(entries_, [now](const Entry& e) { return e.expires <= now; });
 
+    const bool separate_cc = (config().cc_position != "inline");
+    const std::size_t max_dialogue = static_cast<std::size_t>(std::clamp(config().max_lines, 1, 10));
+    std::size_t dialogue_count = 0;
+    std::size_t cc_count = 0;
     out.reserve(entries_.size());
-    for (const Entry& e : entries_) {
-        const auto [alpha, slide] = compute_anim(now, e.shown_at, e.expires);
-        out.push_back({e.speaker, e.text, alpha, slide});
+    for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
+        const bool is_sep_cc = (separate_cc && it->speaker == "CC");
+        if (is_sep_cc) {
+            if (cc_count >= kMaxSeparateCcLines) continue;
+            ++cc_count;
+        } else {
+            if (dialogue_count >= max_dialogue) continue;
+            ++dialogue_count;
+        }
+        const auto [alpha, slide] = compute_anim(now, it->shown_at, it->expires);
+        out.push_back({it->speaker, it->text, alpha * it->distance_alpha, slide});
     }
+    std::reverse(out.begin(), out.end());
 }
 
 std::vector<SubtitleLine> SubtitleManager::active_lines() const {

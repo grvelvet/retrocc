@@ -19,6 +19,14 @@
   - Narrowed `.asi` archive detection in `pe_probe.py` to `mss/` subfolders, and switched `packager.py` to generate a clean plain-text `retrocc/README.txt` stub instead of copying repo docs.
   - Armed fast `vk::install()` / `gl::install()` hooks before DX11/DX9/DX8 dummy device creation in `auto_backend.cpp` to avoid Vulkan init races, and indexed bare stems alongside full paths in `Dictionary::load()` (`sounds_by_name_`).
   - Skipped emitting `MediaEvent::Open` in `MovieSubsSensor` when no matching `.srt` exists (prevents background menu loops from clearing active cutscene subtitles), and added reusable `src/backends/hooks/rtti_utils.hpp`.
+- **UI polish, input isolation & standalone previewer:**
+  - Added `max_lines` (`1..10`, separate 4-line top `[CC]` bucket), `max_wrapped_lines` (`0..20`, strict truncation with `…`), `text_align` (`center` | `left`), inline wrap under speaker label with balanced line breaks (`wrap_text_balanced`), `ImFontBaked::Ascent` baseline alignment, smooth banner height scaling, and shared ease-out animation helper (`compute_subtitle_anim` in `util.hpp`).
+  - Kept `source_color` on wrapped `(Source)` citations, disabled 2×2 oversampling on large Modern fonts (`>= 24 px`) with `PixelSnapH = true`, raised font caps (`128 px` subtitles / `96 px` HUD & doc), and rounded Modern text coordinates to integer pixels to eliminate high-resolution blur.
+  - Extended `input_capture.cpp` with `GetRawInputBuffer` (explicit `sizeof(std::uintptr_t)` alignment), `GetCursorInfo`, `GetPhysicalCursorPos`, and `GetKeyboardState` hooks, key blocking while `F8` is open, and live `overlay_cursor` reload.
+  - Added standalone Win32+DX11 appearance previewer `tools/previewer/main.cpp` (`-DRETROCC_BUILD_PREVIEW=ON`, `retrocc_preview.exe`) with `Showcase` sample, drag-and-drop background screenshots, 6 built-in style templates, quick layout controls, and `Copy INI`.
+- **Audio & media refinements:**
+  - Faded only matching `source_id` on new lines when distinct non-zero `source_id` handles are supplied (falling back to same speaker otherwise), preserved story dialogue (`priority >= 7`) from `max_distance` culling, and added `[Audio] distance_fade` (`1.0` → `0.35` between `0.5 * max_distance` and `max_distance` for `priority < 7`).
+  - Added `ignore_prefixes` in `MovieSubsSensor` and `[Profile] movie_ignore` in `generic_profile.cpp`, plus a 20 MB DLL import-scan size guard in `tools/lib/pe_probe.py`.
 
 ## v1.3.0 — 2026-12-14
 - **Zero-C++ game profiles & `profile.ini`:**

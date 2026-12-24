@@ -191,6 +191,11 @@ def cmd_probe(args: argparse.Namespace) -> int:
             if low in proxy_names:
                 continue
             local_dlls.add(low)
+            try:
+                if dll.stat().st_size > 20 * 1024 * 1024:
+                    continue
+            except OSError:
+                continue
             info = parse_pe_info(dll)
             if info:
                 all_imports |= info[1]

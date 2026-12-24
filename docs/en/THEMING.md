@@ -40,6 +40,9 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `font_scale = 1.0` — text & UI scale (`0.5` .. `3.0`)
 - `custom_font =` — `.ttf`/`.otf` filename in `retrocc/fonts/`, path relative to `<game_dir>/`, or system font filename from Windows Fonts *(requires a game restart; not reloaded on `F10`)*
 - `gameplay_y = 0.84` / `movie_y = 0.91` — vertical anchor (`0.40` .. `0.98`)
+- `text_align = center` — subtitle text alignment (`center` | `left`; lines 2+ always wrap inline beneath the speaker label)
+- `max_lines = 5` — max simultaneous dialogue lines (`1` .. `10`; separate top `[CC]` cues use their own bucket)
+- `max_wrapped_lines = 0` — max visual wrapped lines on screen (`0` = unlimited, `1` .. `20`; uses balanced wrapping, drops older full replicas, and truncates the newest replica with `…` if it alone exceeds the cap)
 - `slide_animation = 1` — smooth slide-in/out motion (`1` | `0`)
 - `text_color = #F2EDE4` — main dialogue text color (`#RRGGBB`)
 - `cc_color = #B8BCC4` — `[CC]` captions color (`#RRGGBB`)
@@ -74,7 +77,8 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `tail_ms = 1200` — extra display time after audio duration in ms (`0` .. `5000`)
 
 #### `[Audio]`
-- `max_distance = 0.0` — 3D audible cutoff in game world units (`0.0` = unlimited)
+- `max_distance = 0.0` — 3D audible cutoff in game world units (`0.0` = unlimited; applies to `priority < 7` only, preserving story dialogue)
+- `distance_fade = 0` — fade subtitle alpha (`1.0` → `0.35`) between `0.5 * max_distance` and `max_distance` for non-dialogue audio (`priority < 7`, `1` | `0`)
 - `clear_on_stop = 1` — fade out subtitle when its audio source stops (`1` | `0`)
 
 #### `[Controls]`
@@ -176,6 +180,19 @@ scanline_opacity = 0.20
 [Subtitles]
 cc_position      = top_center
 ```
+
+---
+
+### Standalone Appearance Previewer (`retrocc_preview.exe`)
+
+To tune typography, wrapping, colors, and banner geometry outside a game, configure and build with `-DRETROCC_BUILD_PREVIEW=ON`:
+
+```powershell
+cmake --preset x64-msvc -DRETROCC_BUILD_PREVIEW=ON
+cmake --build --preset x64-msvc --target retrocc_preview --parallel
+```
+
+Run `build_x64\Release\retrocc_preview.exe` (Win32 + DX11). It includes the **`Showcase`** multi-speaker sample, drag-and-drop background screenshots, **6 built-in Style Templates** (`Default`, `Cinema Minimal`, `Retro Pixel`, `Forged Dark`, `Tactical HUD`, `High Contrast`), quick **`Formatting & Layout`** controls, and **`Copy INI`** to copy the resulting `[Appearance]` / `[Banner]` snippet straight into `profile.ini` or `config.ini`.
 
 ---
 

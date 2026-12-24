@@ -57,7 +57,8 @@ Logs are written to `<game_dir>/retrocc.log`.
 - **TTL formula (`src/core/subs/dictionary.cpp`):**
   $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
   Defaults: `tail_ms = 1200` (`[Subtitles]`), fade-in = `130 ms`, fade-out = `320 ms`, HUD pickup toasts = `2600 ms` (up to `3` lines, `350 ms` frame-repeat guard).
-- **Queue & eviction (`SubtitleManager`):** up to `kMaxLines = 5` lines; when full, replaces the lowest-priority line if `victim->priority <= incoming.priority`.
+- **Queue & eviction (`SubtitleManager`):** up to `max_lines` dialogue lines (default `5`, range `1` .. `10` in `[Appearance]`); optional `max_wrapped_lines` (`0` = unlimited, `1` .. `20`) caps total visual wrapped rows with balanced line breaks, truncating the newest replica with `…` if it alone exceeds the cap. Separate top `[CC]` cues use their own 4-line bucket so they do not evict dialogue. When full, replaces the lowest-priority line if `victim->priority <= incoming.priority`. When distinct `source_id` handles are present, new lines from the same speaker do not prematurely fade each other.
+- **Distance culling & fade (`[Audio]`):** `max_distance` and `distance_fade` apply only to non-relative audio with `priority < 7` (story dialogue `>= 7` is preserved). When `distance_fade = 1`, alpha linearly fades from `1.0` at `0.5 * max_distance` down to `0.35` at `max_distance`.
 - **Dialogue focus:** while any non-fading line has `priority >= 7`, incoming non-`CC` lines with `priority <= 5` are skipped; adding a `priority >= 7` line softly fades existing `priority <= 5` non-`CC` lines (`320 ms`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
 - **Cooldowns:**
 
@@ -89,7 +90,7 @@ Defined in `src/core/ui/overlay_ui.cpp`:
 
 ## 5. `[Profile]` Manifest Keys (`generic_profile.cpp`)
 
-All 7 keys read by Zero-C++ profiles from `<game_dir>/retrocc/profile.ini` (legacy `preset.ini` fallback):
+All 8 keys read by Zero-C++ profiles from `<game_dir>/retrocc/profile.ini` (legacy `preset.ini` fallback):
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -98,6 +99,7 @@ All 7 keys read by Zero-C++ profiles from `<game_dir>/retrocc/profile.ini` (lega
 | `hooks` | *(empty = all)* | Comma/space-separated subset of compiled CMake `HOOKS` (`openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`). |
 | `movie_ext` | `.ogv` | Cutscene file extension watched by `MovieSubsSensor`. |
 | `movie_dir` | `movie` | Case-insensitive folder token matched in cutscene paths (empty = any folder). |
+| `movie_ignore` | *(empty)* | Comma/space-separated lowercase filename stem prefixes to ignore (e.g. `menu_bg_`). |
 | `movie_before_open` | `1` | `1` = emit `MediaEvent::Open` before `CreateFile` returns, `0` = after. |
 | `movie_track_close` | `0` | `1` = hook `CloseHandle` to emit `MediaEvent::Close` on close. |
 

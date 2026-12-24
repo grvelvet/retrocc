@@ -14,6 +14,7 @@ __pycache__/
 *.exe
 *.pdb
 *.log
+*.lnk
 
 # Local-only personal & agent notes
 GEMINI.md

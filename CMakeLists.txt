@@ -84,7 +84,22 @@ if(RETROCC_BUILD_TESTS)
     if(MINGW)
         target_link_options(retrocc_core_tests PRIVATE -static)
     elseif(MSVC)
-        set_property(TARGET retrocc_core_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+        set_property(TARGET retrocc_core_tests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
     add_test(NAME retrocc_core_tests COMMAND retrocc_core_tests)
+endif()
+
+option(RETROCC_BUILD_PREVIEW "Build standalone overlay appearance previewer" OFF)
+if(RETROCC_BUILD_PREVIEW)
+    add_executable(retrocc_preview WIN32
+        tools/previewer/main.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
+    )
+    target_link_libraries(retrocc_preview PRIVATE retrocc_core d3d11 dxgi windowscodecs ole32 shell32 comdlg32)
+    target_compile_definitions(retrocc_preview PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+    if(MINGW)
+        target_link_options(retrocc_preview PRIVATE -static)
+    elseif(MSVC)
+        set_property(TARGET retrocc_preview PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
 endif()
