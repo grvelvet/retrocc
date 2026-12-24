@@ -1,6 +1,6 @@
 # RetroCC Changelog
 
-## Unreleased
+## v1.3.1 — 2026-12-24
 - **Simplified build workflow (`CMakePresets.json` & `build.bat`):**
   - Added `CMakePresets.json` (`x64`, `x86`, `x64-msvc`, `x86-msvc` configure/build/test presets) and one-command Windows `build.bat <preset> [profile] [render]`, plus a single-line `winget` toolchain setup command in docs.
 - **Unified modding CLI/TUI (`tools/dict_tool.py` + `tools/lib/`):**

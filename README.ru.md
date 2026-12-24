@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
+  <img src="https://img.shields.io/badge/version-1.3.1-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
 </p>
 
 Модульный C++23 движок оверлея субтитров и closed captions для классических PC-игр — **без модификации оригинальных ресурсов**.
@@ -27,7 +27,7 @@ RetroCC, выросший из движка [HLCC](https://github.com/grvelvet/H
 - [Настройка тем](docs/ru/THEMING.md) — полный справочник `config.ini` / `profile.ini`, кастомные шрифты и `OverlayHooks`.
 - [Технический справочник](docs/ru/REFERENCE.md) — рантайм-файлы, схемы TSV/`.srt`, формула TTL, приоритеты, кулдауны, глифы и ключи `[Profile]`.
 - [Участие в разработке](CONTRIBUTING.md) — правила репозитория, сборка, тесты и проверка изоляции.
-- [История изменений](CHANGELOG.md) — список релизов (`VERSION`: `1.3.0`).
+- [История изменений](CHANGELOG.md) — список релизов (`VERSION`: `1.3.1`).
 
 ## Лицензия
 

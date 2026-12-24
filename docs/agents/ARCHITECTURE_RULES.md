@@ -1,4 +1,4 @@
-# RetroCC — Architecture & Contribution Rules (`v1.3.0`)
+# RetroCC — Architecture & Contribution Rules (`v1.3.1`)
 
 Follow strict layer separation between the engine core (`src/core/`), platform/render/audio backends (`src/backends/`), and game profiles (`games/<game>/`). **Always read [CODE_MAP.md](CODE_MAP.md) first before exploring or editing code** instead of scanning the whole repository.
 

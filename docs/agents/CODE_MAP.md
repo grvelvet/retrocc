@@ -1,6 +1,6 @@
 # RetroCC — Code Map
 
-Compact architectural reference for porting **RetroCC** (`v1.3.0`, C++23) to new games or extending engine backends.
+Compact architectural reference for porting **RetroCC** (`v1.3.1`, C++23) to new games or extending engine backends.
 
 ---
 
@@ -13,7 +13,7 @@ RetroCC/
 ├── .github/workflows/ci.yml         # Windows CI matrix (x64-msvc/x86-msvc build, ctest, check_isolation, test_tools)
 ├── CONTRIBUTING.md                  # Contributor guidelines and verification checks
 ├── README.md / README.ru.md         # Project overview and documentation index (EN / RU)
-├── VERSION / CHANGELOG.md           # Engine version (1.3.0) and release history
+├── VERSION / CHANGELOG.md           # Engine version (1.3.1) and release history
 ├── docs/
 │   ├── en/ & ru/                    # User/modder guides (`GAMES.md`, `QUICKSTART.md`, `PORTING.md`, `TOOLS.md`, `THEMING.md`, `REFERENCE.md`)
 │   └── agents/                      # Agent context docs (`ARCHITECTURE_RULES.md`, `CODE_MAP.md`)

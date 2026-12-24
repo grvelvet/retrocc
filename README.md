@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
+  <img src="https://img.shields.io/badge/version-1.3.1-blue" alt=""> <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt=""> <img src="https://img.shields.io/badge/platform-Windows%20x86%20%2F%20x64-lightgrey" alt=""> <img src="https://img.shields.io/badge/license-MIT-green" alt="">
 </p>
 
 Modular C++23 subtitle & closed-captions overlay engine for classic PC games — **without modifying original game assets**.
@@ -27,7 +27,7 @@ To add a new game, build the `.dll` from source and transcribe/tag dialogue eith
 - [Theming Guide](docs/en/THEMING.md) — full `config.ini` / `profile.ini` reference, custom fonts, and `OverlayHooks`.
 - [Technical Reference](docs/en/REFERENCE.md) — runtime layout, TSV/`.srt` schemas, TTL math, priorities, cooldowns, glyph ranges, and `[Profile]` keys.
 - [Contributing](CONTRIBUTING.md) — repository rules, build/test commands, and isolation checks.
-- [Changelog](CHANGELOG.md) — release history (`VERSION`: `1.3.0`).
+- [Changelog](CHANGELOG.md) — release history (`VERSION`: `1.3.1`).
 
 ## License
 
