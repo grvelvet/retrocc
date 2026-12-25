@@ -327,14 +327,13 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
         log("overlay_ui: custom_font '{}' not found, falling back to system fonts", custom.string());
     }
 
-    font_regular_ = try_load_font(io, win_fonts / "pala.ttf", bake_px, kGlyphRanges, false);
-    font_bold_ = try_load_font(io, win_fonts / "palab.ttf", bake_px, kGlyphRanges, false);
-    font_italic_ = try_load_font(io, win_fonts / "palai.ttf", bake_px, kGlyphRanges, false);
+    font_regular_ = try_load_font(io, win_fonts / "segoeui.ttf", bake_px, kGlyphRanges, false);
+    font_bold_ = try_load_font(io, win_fonts / "segoeuib.ttf", bake_px, kGlyphRanges, false);
+    font_italic_ = try_load_font(io, win_fonts / "segoeuii.ttf", bake_px, kGlyphRanges, false);
 
-    if (!font_regular_) font_regular_ = try_load_font(io, win_fonts / "georgia.ttf", bake_px, kGlyphRanges, false);
-    if (!font_bold_) font_bold_ = try_load_font(io, win_fonts / "georgiab.ttf", bake_px, kGlyphRanges, false);
-    if (!font_italic_) font_italic_ = try_load_font(io, win_fonts / "georgiai.ttf", bake_px, kGlyphRanges, false);
     if (!font_regular_) font_regular_ = try_load_font(io, win_fonts / "arial.ttf", bake_px, kGlyphRanges, false);
+    if (!font_bold_) font_bold_ = try_load_font(io, win_fonts / "arialbd.ttf", bake_px, kGlyphRanges, false);
+    if (!font_italic_) font_italic_ = try_load_font(io, win_fonts / "ariali.ttf", bake_px, kGlyphRanges, false);
     if (!font_regular_) font_regular_ = io.Fonts->AddFontDefault();
     if (!font_bold_) font_bold_ = font_regular_;
     if (!font_italic_) font_italic_ = font_regular_;

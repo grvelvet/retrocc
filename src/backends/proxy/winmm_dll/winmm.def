@@ -59,3 +59,15 @@ EXPORTS
     OpenDriver = Proxy_OpenDriver
     CloseDriver = Proxy_CloseDriver
     GetDriverModuleHandle = Proxy_GetDriverModuleHandle
+    mixerGetNumDevs = Proxy_mixerGetNumDevs
+    mixerGetDevCapsA = Proxy_mixerGetDevCapsA
+    mixerGetDevCapsW = Proxy_mixerGetDevCapsW
+    mixerOpen = Proxy_mixerOpen
+    mixerClose = Proxy_mixerClose
+    mixerGetLineInfoA = Proxy_mixerGetLineInfoA
+    mixerGetLineInfoW = Proxy_mixerGetLineInfoW
+    mixerGetLineControlsA = Proxy_mixerGetLineControlsA
+    mixerGetLineControlsW = Proxy_mixerGetLineControlsW
+    mixerGetControlDetailsA = Proxy_mixerGetControlDetailsA
+    mixerGetControlDetailsW = Proxy_mixerGetControlDetailsW
+    mixerSetControlDetails = Proxy_mixerSetControlDetails
