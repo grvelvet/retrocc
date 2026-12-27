@@ -504,16 +504,17 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, LPWSTR, int) {
 
     auto push_sample = [&](int kind) {
         const bool ru = (retrocc::config().ui_lang == "ru");
+        const auto hold_ttl = loop_demo ? std::chrono::seconds(6) : std::chrono::seconds(3600);
         if (kind == 0) {
             subs.push_line("NPC",
                            ru ? "Тише… кажется, я кого-то слышал у ворот."
                               : "Quiet... I think I heard someone by the gate.",
-                           8, std::chrono::seconds(5));
+                           8, hold_ttl);
         } else if (kind == 1) {
             subs.push_line(ru ? "Старший стражник" : "Senior Guard",
                            ru ? "Если увидишь незнакомца в этом дворе, немедленно бей в колокол и зови остальных. Приказ сверху — никого не пропускать до самого рассвета."
                               : "If you spot a stranger in this courtyard, ring the alarm bell at once and call the others. Orders from above: let no one through until dawn.",
-                           8, std::chrono::seconds(7));
+                           8, hold_ttl);
         } else if (kind == 2) {
             const char* spk_ru[] = {"Стражник", "Маг", "Горожанин", "Диктор", "NPC"};
             const char* txt_ru[] = {
@@ -532,9 +533,9 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, LPWSTR, int) {
                 "Must be hearing things again. Getting old, I guess.",
             };
             const int i = burst_idx++ % 5;
-            subs.push_line(ru ? spk_ru[i] : spk_en[i], ru ? txt_ru[i] : txt_en[i], 5, std::chrono::seconds(6));
+            subs.push_line(ru ? spk_ru[i] : spk_en[i], ru ? txt_ru[i] : txt_en[i], 8, hold_ttl);
         } else if (kind == 3) {
-            subs.push_line("CC", ru ? "[Тяжёлая дверь скрипит]" : "[Heavy door creaks]", 1, std::chrono::seconds(4));
+            subs.push_line("CC", ru ? "[Тяжёлая дверь скрипит]" : "[Heavy door creaks]", 1, hold_ttl);
         } else if (kind == 4) {
             subs.push_hud(ru ? "Подобран: Золотой кубок" : "Picked up: Golden Goblet");
         } else if (kind == 5) {
@@ -542,12 +543,56 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, LPWSTR, int) {
             subs.push_line(ru ? "Старший стражник" : "Senior Guard",
                            ru ? "Если увидишь незнакомца в этом дворе, немедленно бей в колокол и зови остальных. Приказ сверху — никого не пропускать до самого рассвета."
                               : "If you spot a stranger in this courtyard, ring the alarm bell at once and call the others. Orders from above: let no one through until dawn.",
-                           8, std::chrono::seconds(10));
+                           8, hold_ttl);
             subs.push_line(ru ? "Маг" : "Mage",
                            ru ? "«Тень не должна коснуться алтаря» (Древний свиток)"
                               : "\"Let no shadow touch the altar\" (Ancient Scroll)",
-                           6, std::chrono::seconds(10));
-            subs.push_line("CC", ru ? "[Тяжёлая дверь скрипит]" : "[Heavy door creaks]", 1, std::chrono::seconds(10));
+                           6, hold_ttl);
+            subs.push_line("CC", ru ? "[Тяжёлая дверь скрипит]" : "[Heavy door creaks]", 1, hold_ttl);
+        } else if (kind == 6) {
+            subs.clear_gameplay_lines();
+            subs.push_line("NPC", ru ? "Да." : "Go!", 8, hold_ttl);
+        } else if (kind == 7) {
+            subs.clear_gameplay_lines();
+            subs.push_line(
+                ru ? "Оператор" : "Operator",
+                ru ? "Внимание, связь почти пропадает, но мне нужно передать весь план целиком, пока патруль не вышел на северный мост. "
+                     "Спускайся к старому доку за ангаром, там у причала осталась рабочая лодка без охраны, только держись в тени прожектора — вышку на холме недавно починили и оператор прочёсывает берег каждые десять секунд. "
+                     "Как только пересечёшь пролив, найди вентиляционный люк слева от главного генератора, внутри будет терминал безопасности и резервный ключ от ворот. "
+                     "Дальше пойдёт длинный бетонный коридор вдоль трубопровода: камеры там отключены, но пол местами залит водой и на входе дежурит пара наёмников с тепловизорами, так что обходи их по верхним мосткам. "
+                     "В архиве на втором уровне заберёшь жёсткий диск с записями лаборатории, не трогай серверные стойки — они завязаны на автоматическую блокировку дверей. "
+                     "Обратный выход лежит через грузовой лифт у восточной стены, код панели прежний, и если услышишь сирену, не вступай в перестрелку, сразу уходи в дренажный канал и жди моего сигнала на резервной частоте (Радио)"
+                   : "Listen closely, the signal is breaking up and I need to give you the whole plan before the patrol reaches the north bridge. "
+                     "Head down to the old dock behind the hangar where a working boat is tied up unguarded, just stay out of the searchlight — they repaired the hilltop tower and the operator sweeps the shore every ten seconds. "
+                     "Once you cross the channel, find the vent hatch left of the main generator; inside there is a security terminal and the backup gate key. "
+                     "Beyond that is a long concrete corridor running alongside the main pipeline: the cameras are dead, but the floor is flooded and two mercenaries with thermal scopes patrol the entrance, so take the upper catwalk around them. "
+                     "In the second-level archive grab the hard drive with the lab recordings and leave the server racks alone — they are wired directly into the lockdown doors. "
+                     "Your exit is the freight elevator by the east wall, same keypad code as before, and if the siren goes off do not get pinned down — drop straight into the drainage tunnel and wait for my signal on the backup channel (Radio)",
+                8, hold_ttl);
+        } else if (kind == 8) {
+            subs.clear_gameplay_lines();
+            subs.push_line(
+                ru ? "Начальник караула восточного крыла башни" : "Chief Watchman of the East Wing Tower",
+                ru ? "Проверка переноса при очень длинном имени говорящего."
+                   : "Testing wrapping with an unusually long speaker name.",
+                8, hold_ttl);
+            subs.push_line(
+                "NPC",
+                "gamedata/missiontalk/training_pickup_alpha_09_radio_unbroken_token_test.wav",
+                7, hold_ttl);
+            subs.push_line(
+                ru ? "Архив" : "Archive",
+                ru ? "Первая строка до явного переноса.\nВторая строка с указанием источника в самом конце (Журнал караула)"
+                   : "First line before explicit newline.\nSecond line with a quote source at the very end (Guard Log)",
+                6, hold_ttl);
+        } else if (kind == 9) {
+            subs.clear_gameplay_lines();
+            const char* spk = ru ? "Оператор" : "Operator";
+            subs.push_line(spk, ru ? "Убирайся оттуда быстро." : "Get out of there fast.", 8, hold_ttl);
+            subs.push_line(spk, ru ? "Времени мало, я помогу чем смогу." : "Not much time left — I'll help where I can.", 8, hold_ttl);
+            subs.push_line(spk, ru ? "Выход ведёт прямо к причалу." : "The exit leads straight to the dock.", 8, hold_ttl);
+            subs.push_line("CC", ru ? "[Помехи рации]" : "[Radio static]", 1, hold_ttl);
+            subs.push_line(spk, ru ? "Слышишь меня? Ответь." : "Do you copy? Respond.", 8, hold_ttl);
         }
     };
 
@@ -649,6 +694,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, LPWSTR, int) {
                 ImGui::Checkbox("Slide-In", &cfg.slide_animation);
                 ImGui::SliderInt("Max Replicas", &cfg.max_lines, 1, 10);
                 ImGui::SliderInt("Max Rows (0=all)", &cfg.max_wrapped_lines, 0, 20);
+                ImGui::SliderFloat("Max Width", &cfg.banner_max_width, 0.50f, 1.60f, "%.2f");
                 {
                     const char* cc_opts[] = {"inline", "top_center", "top_left", "top_right"};
                     const char* cc_labels[] = {"Bottom (inline)", "Top Center", "Top Left", "Top Right"};
@@ -689,6 +735,14 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE, LPWSTR, int) {
                 if (ImGui::Button("HUD Toast")) push_sample(4);
                 ImGui::SameLine();
                 if (ImGui::Button("Clear")) subs.clear_gameplay_lines();
+
+                if (ImGui::Button("Tiny")) push_sample(6);
+                ImGui::SameLine();
+                if (ImGui::Button("Ultra Long")) push_sample(7);
+                ImGui::SameLine();
+                if (ImGui::Button("Edge")) push_sample(8);
+                ImGui::SameLine();
+                if (ImGui::Button("Monologue")) push_sample(9);
 
                 ImGui::Checkbox("Movie Mode (movie_y)", &movie_mode);
                 ImGui::SameLine();

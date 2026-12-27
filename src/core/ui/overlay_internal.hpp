@@ -36,7 +36,6 @@ struct BannerPalette {
 };
 
 BannerPalette active_banner_palette();
-bool& preview_banner_enabled();
 
 inline float snap_px(float v, float step) {
     return std::round(v / step) * step;
@@ -48,7 +47,8 @@ void draw_styled_banner(ImDrawList* dl, bool retro, float center_x, float y0, fl
 void draw_styled_text(ImDrawList* dl, bool retro, ImFont* font, float font_px, float px_scale,
                       ImVec2 pos, ImVec4 color, std::string_view text, float wrap_w = 0.0f);
 
-void draw_settings_menu(bool& show_menu, const std::vector<std::string>& cached_langs,
+void draw_settings_menu(bool& show_menu, bool& preview_enabled, int& active_tab,
+                        const std::vector<std::string>& cached_langs,
                         SubtitleManager* toast_sink, const std::function<void()>& on_reload,
                         ImFont* ui_font);
 

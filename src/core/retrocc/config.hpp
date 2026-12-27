@@ -48,6 +48,7 @@ struct Config {
     float border_roughness{0.0f};
     float banner_padding_x{16.0f};
     float banner_padding_y{9.0f};
+    float banner_max_width{1.04f};    // max text wrap width as ratio of display height (Source-style 500/480)
     float banner_wing_ratio{0.0f};
     float banner_rounding{6.0f};
     float banner_scanline_opacity{0.24f};

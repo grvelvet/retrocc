@@ -301,9 +301,10 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
     const float bake_px = std::clamp(std::round(static_cast<float>(h) * 0.032f * std::max(config().font_scale, 1.35f)), 32.0f, 128.0f);
     const std::filesystem::path& win_fonts = windows_fonts_dir();
 
+    const float ui_px = std::clamp(std::round(static_cast<float>(h) * 0.0145f), 16.0f, 24.0f);
     auto load_ui_font = [&] {
-        ui_font_ = try_load_font(io, win_fonts / "segoeui.ttf", 16.0f, kGlyphRanges, false);
-        if (!ui_font_) ui_font_ = try_load_font(io, win_fonts / "arial.ttf", 16.0f, kGlyphRanges, false);
+        ui_font_ = try_load_font(io, win_fonts / "segoeui.ttf", ui_px, kGlyphRanges, false);
+        if (!ui_font_) ui_font_ = try_load_font(io, win_fonts / "arial.ttf", ui_px, kGlyphRanges, false);
     };
 
     if (!config().custom_font.empty()) {
@@ -399,7 +400,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
 
     SubtitleSnapshot preview_snap;
     const SubtitleSnapshot* active_subs = &subs;
-    if (show_menu_ && overlay_detail::preview_banner_enabled() && subs.lines.empty()) {
+    if (show_menu_ && preview_banner_ && active_tab_ != 2 && subs.lines.empty()) {
         const bool ru = (cfg.ui_lang == "ru");
         preview_snap.movie_mode = false;
         preview_snap.lines.push_back({
@@ -429,7 +430,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
         ImFont* f_bold = retro ? retro_bold_ : font_bold_;
         ImFont* f_ital = retro ? retro_italic_ : font_italic_;
 
-        const float max_wrap_w = io.DisplaySize.x * 0.68f;
+        const float max_wrap_w = std::min(io.DisplaySize.x * 0.90f, io.DisplaySize.y * cfg.banner_max_width);
         const float line_gap = retro ? (3.0f * px_scale) : std::round(font_px * 0.24f);
         const overlay_detail::BannerPalette pal = overlay_detail::active_banner_palette();
         const float pad_y = retro ? (pal.padding_y * 0.625f * px_scale) : pal.padding_y;
@@ -605,6 +606,30 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
             }
             std::reverse(kept.begin(), kept.end());
             rows = std::move(kept);
+        }
+
+        // Hide repeated speaker labels on consecutive visible lines from the same speaker (keeps label on first visible row and after CC/speaker change).
+        {
+            std::string last_label;
+            for (auto& r : rows) {
+                if (r.is_cc) {
+                    last_label.clear();
+                    continue;
+                }
+                if (!r.label.empty() && r.label == last_label && !r.line1.empty()) {
+                    r.line1_w = std::max(0.0f, r.line1_w - r.label_w);
+                    r.label_w = 0.0f;
+                    r.label.clear();
+                    r.label_y_off = 0.0f;
+                    r.body_y_off = 0.0f;
+                    r.line1_h = r.line_h;
+                    r.row_w = r.line1_w;
+                    for (float w : r.rest_widths) r.row_w = std::max(r.row_w, w);
+                    r.row_h = r.line1_h + r.line_h * static_cast<float>(r.rest_lines.size());
+                } else {
+                    last_label = r.label;
+                }
+            }
         }
 
         max_row_w = 0.0f;
@@ -793,7 +818,15 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
     // 4. Optional modder settings & live CRC32 feed (F8)
     if (show_menu_) {
         bool menu_open = true;
-        overlay_detail::draw_settings_menu(menu_open, cached_langs_, toast_sink, on_reload, ui_font_);
+        std::function<void()> menu_reload;
+        if (on_reload) {
+            menu_reload = [&] {
+                on_reload();
+                cached_langs_ = scan_languages();
+            };
+        }
+        overlay_detail::draw_settings_menu(menu_open, preview_banner_, active_tab_,
+                                           cached_langs_, toast_sink, menu_reload, ui_font_);
         if (!menu_open) {
             pending_menu_close_ = true;
         }

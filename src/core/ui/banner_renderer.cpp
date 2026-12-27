@@ -183,8 +183,8 @@ void draw_modern_banner(ImDrawList* dl, float center_x, float y0, float y1, floa
         if (pal.rounding <= 0.5f) dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
         dl->AddRectFilled({x1, y0}, {x2, y1}, bg_mid, pal.rounding);
         dl->Flags = prev_flags;
-        if (pal.border_thickness > 0.01f && pal.bevel_hi.w > 0.005f) {
-            const float line_a = std::min(1.0f, bg_a * 0.92f) * pal.bevel_hi.w;
+        if (pal.border_thickness > 0.01f) {
+            const float line_a = std::min(1.0f, bg_a * 0.92f);
             const ImU32 border_col = ImGui::ColorConvertFloat4ToU32({pal.bevel_hi.x, pal.bevel_hi.y, pal.bevel_hi.z, line_a});
             dl->AddRect({x1, y0}, {x2, y1}, border_col, pal.rounding, 0, pal.border_thickness);
         }

@@ -40,6 +40,9 @@ std::atomic<bool> g_flush_di8_state_once{false};
 std::atomic<bool> g_flush_di8_data_once{false};
 std::atomic<bool> g_debug{false};
 std::atomic<bool> g_wnd_wheel_seen{false};
+std::atomic<bool> g_wnd_char_seen{false};
+std::atomic<bool> g_wnd_key_seen{false};
+bool g_prev_text_vks[256]{};
 std::atomic<int> g_owner{static_cast<int>(CursorOwner::System)};
 
 struct LastRawPacket {
@@ -641,6 +644,8 @@ LRESULT CALLBACK hk_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         {
             OverlayScope scope;
             if (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL) g_wnd_wheel_seen.store(true, std::memory_order_relaxed);
+            if (msg == WM_CHAR) g_wnd_char_seen.store(true, std::memory_order_relaxed);
+            if (msg == WM_KEYDOWN || msg == WM_KEYUP) g_wnd_key_seen.store(true, std::memory_order_relaxed);
             if (ImGui::GetCurrentContext() != nullptr) {
                 ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam);
             }
@@ -697,6 +702,9 @@ void begin_capture(HWND hwnd) {
     g_flush_di8_state_once.store(false, std::memory_order_relaxed);
     g_flush_di8_data_once.store(false, std::memory_order_relaxed);
     g_wnd_wheel_seen.store(false, std::memory_order_relaxed);
+    g_wnd_char_seen.store(false, std::memory_order_relaxed);
+    g_wnd_key_seen.store(false, std::memory_order_relaxed);
+    std::memset(g_prev_text_vks, 0, sizeof(g_prev_text_vks));
     {
         std::scoped_lock lock(g_mouse_mtx);
         g_last_raw = {};
@@ -913,6 +921,54 @@ void feed_imgui(ImGuiIO& io) {
         io.AddMouseButtonEvent(b, async_down || rel_buttons[b]);
     }
     if (wheel != 0.0f && !g_wnd_wheel_seen.load(std::memory_order_relaxed)) io.AddMouseWheelEvent(0.0f, wheel);
+
+    // Fallback for games (e.g. DirectInput8) whose message loop skips TranslateMessage / WM_CHAR.
+    if (focused && io.WantTextInput) {
+        const bool need_char = !g_wnd_char_seen.load(std::memory_order_relaxed);
+        const bool need_key = !g_wnd_key_seen.load(std::memory_order_relaxed);
+        if (need_char || need_key) {
+            auto poll_edge = [&](int vk) -> bool {
+                const bool down = (real_async_key_state(vk) & 0x8000) != 0;
+                const bool fired = down && !g_prev_text_vks[vk];
+                g_prev_text_vks[vk] = down;
+                return fired;
+            };
+            auto poll_key = [&](int vk, ImGuiKey key) {
+                const bool down = (real_async_key_state(vk) & 0x8000) != 0;
+                if (down != g_prev_text_vks[vk]) {
+                    g_prev_text_vks[vk] = down;
+                    if (need_key) io.AddKeyEvent(key, down);
+                }
+            };
+            if (need_char) {
+                for (int d = 0; d <= 9; ++d) {
+                    const bool k0 = poll_edge('0' + d);
+                    const bool k1 = poll_edge(VK_NUMPAD0 + d);
+                    if (k0 || k1) io.AddInputCharacter(static_cast<unsigned int>('0' + d));
+                }
+                const bool p0 = poll_edge(VK_OEM_PERIOD);
+                const bool p1 = poll_edge(VK_DECIMAL);
+                const bool p2 = poll_edge(VK_OEM_COMMA);
+                const bool p3 = poll_edge(VK_OEM_2);
+                if (p0 || p1 || p2 || p3) io.AddInputCharacter('.');
+                const bool m0 = poll_edge(VK_OEM_MINUS);
+                const bool m1 = poll_edge(VK_SUBTRACT);
+                if (m0 || m1) io.AddInputCharacter('-');
+            }
+            if (need_key) {
+                poll_key(VK_BACK, ImGuiKey_Backspace);
+                poll_key(VK_DELETE, ImGuiKey_Delete);
+                poll_key(VK_LEFT, ImGuiKey_LeftArrow);
+                poll_key(VK_RIGHT, ImGuiKey_RightArrow);
+                poll_key(VK_HOME, ImGuiKey_Home);
+                poll_key(VK_END, ImGuiKey_End);
+                poll_key(VK_RETURN, ImGuiKey_Enter);
+                poll_key(VK_ESCAPE, ImGuiKey_Escape);
+            }
+        }
+    } else {
+        std::memset(g_prev_text_vks, 0, sizeof(g_prev_text_vks));
+    }
 
     io.MouseDrawCursor = (owner == CursorOwner::Software);
     if (has_client && client.x >= 0 && client.y >= 0 && client.x < static_cast<LONG>(io.DisplaySize.x) &&

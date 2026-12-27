@@ -91,6 +91,8 @@ private:
     bool prev_f8_down_{false};
     bool show_menu_{false};
     bool pending_menu_close_{false};
+    bool preview_banner_{true};
+    int active_tab_{0};
     std::vector<std::string> cached_langs_;
     OverlayHooks hooks_{};
 };
