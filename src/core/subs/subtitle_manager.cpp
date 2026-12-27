@@ -67,17 +67,42 @@ void SubtitleManager::set_fallback_resolver(FallbackResolver resolver) {
 void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
     if (ev.kind == AudioEvent::Kind::Stop) {
         if (config().clear_on_audio_stop && ev.source_id != 0) {
-            const auto fade_end = std::chrono::steady_clock::now() +
-                                  std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
+            const auto now = std::chrono::steady_clock::now();
+            const auto fade_dur = std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
+            const auto fade_end = now + fade_dur;
             Entry* target = nullptr;
+            ActiveCueTrack* cue_target = nullptr;
+            std::uint64_t best_seq = 0;
             for (auto& e : entries_) {
-                if (e.source_id == ev.source_id && e.expires > fade_end) {
-                    if (!target || e.play_seq > target->play_seq) {
-                        target = &e;
-                    }
+                if (e.source_id == ev.source_id && e.expires > fade_end && e.play_seq >= best_seq) {
+                    best_seq = e.play_seq;
+                    target = &e;
+                    cue_target = nullptr;
                 }
             }
-            if (target) target->expires = std::min(target->expires, fade_end);
+            for (auto& tr : cue_tracks_) {
+                const auto end_tp = tr.started_at + tr.max_end;
+                if (tr.source_id == ev.source_id && end_tp > fade_end && tr.play_seq >= best_seq) {
+                    best_seq = tr.play_seq;
+                    target = nullptr;
+                    cue_target = &tr;
+                }
+            }
+            if (target) {
+                target->expires = std::min(target->expires, fade_end);
+            } else if (cue_target) {
+                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - cue_target->started_at);
+                const auto remaining = cue_target->max_end - elapsed;
+                if (config().log_unmatched_crc && remaining.count() > 600) {
+                    log("cue: stop sfx={} elapsed={}ms remaining={}ms",
+                        cue_target->sfx_define, elapsed.count(), remaining.count());
+                }
+                const auto new_end = std::chrono::duration_cast<std::chrono::milliseconds>(fade_end - cue_target->started_at);
+                cue_target->max_end = std::min(cue_target->max_end, new_end);
+                for (auto& c : cue_target->cues) {
+                    c.end = std::min(c.end, cue_target->max_end);
+                }
+            }
         }
         return;
     }
@@ -125,7 +150,51 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
                 distance_alpha = 1.0f - (t * 0.65f);
             }
         }
-        push_line(entry->speaker, std::move(text), entry->priority, entry->ttl, effective->source_id, distance_alpha);
+        if (!entry->cues_path.empty()) {
+            auto cues = SrtPlayer::load_srt(entry->cues_path, &dict);
+            if (!cues.empty()) {
+                std::chrono::milliseconds max_e{};
+                for (auto& c : cues) {
+                    max_e = std::max(max_e, c.end);
+                    for (auto& ln : c.lines) {
+                        if (ln.speaker.empty() && !entry->speaker.empty()) ln.speaker = entry->speaker;
+                    }
+                }
+                const auto now = std::chrono::steady_clock::now();
+                const auto fade_end = now + std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
+                if (effective->source_id != 0) {
+                    for (auto& e : entries_) {
+                        if (e.source_id == effective->source_id) e.expires = std::min(e.expires, fade_end);
+                    }
+                }
+                std::erase_if(cue_tracks_, [&](const ActiveCueTrack& tr) {
+                    if (effective->source_id != 0 && tr.source_id == effective->source_id) return true;
+                    if (effective->crc32 != 0 && tr.crc32 == effective->crc32) return true;
+                    if (!entry->sfx_define.empty() && tr.sfx_define == entry->sfx_define) return true;
+                    return false;
+                });
+                if (config().log_unmatched_crc) {
+                    log("cue: start sfx={} file={} cues={} max_end={}ms wav={}ms",
+                        entry->sfx_define, entry->cues_path.filename().string(),
+                        cues.size(), max_e.count(), effective->duration_ms);
+                }
+                cue_tracks_.push_back({
+                    .default_speaker = entry->speaker,
+                    .priority = entry->priority,
+                    .source_id = effective->source_id,
+                    .play_seq = next_play_seq_++,
+                    .distance_alpha = std::clamp(distance_alpha, 0.1f, 1.0f),
+                    .crc32 = effective->crc32,
+                    .sfx_define = entry->sfx_define,
+                    .started_at = now,
+                    .max_end = max_e,
+                    .cues = std::move(cues),
+                });
+                return;
+            }
+        }
+        push_line(entry->speaker, std::move(text), entry->priority, entry->ttl, effective->source_id, distance_alpha,
+                  std::chrono::milliseconds(entry->duration_ms));
     } else {
         recent_audio_.push_front({effective->crc32, effective->sfx_id, effective->audio_fp, false, "MISS",
                                   effective->is_relative, effective->distance, effective->pan, {},
@@ -150,7 +219,7 @@ void SubtitleManager::on_ui_text(const UiTextEvent& ev, const Dictionary& dict) 
 
 void SubtitleManager::push_line(std::string speaker, std::string text, int priority,
                                 std::chrono::milliseconds ttl, std::uint64_t source_id,
-                                float distance_alpha) {
+                                float distance_alpha, std::chrono::milliseconds speech_dur) {
     const auto& cfg = config();
     if (!cfg.enable_enemies && priority == 2) return;
     if (!cfg.enable_announcer && (speaker == "Announcer" || priority == 3)) return;
@@ -158,22 +227,33 @@ void SubtitleManager::push_line(std::string speaker, std::string text, int prior
 
     const auto now = std::chrono::steady_clock::now();
     const auto expires = now + ttl;
+    const auto speech_end = (speech_dur.count() > 0) ? (now + std::min(speech_dur, ttl)) : expires;
     const auto fade_end = now + std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
 
     std::erase_if(entries_, [now](const Entry& e) { return e.expires <= now; });
 
-    // Keep scripted/story dialogue (priority >= 7) uncluttered by background barks (priority <= 5, except CC).
+    // Keep scripted/story dialogue (priority >= 7) uncluttered by background barks (priority <= 5, except CC),
+    // but stop blocking once real speech ends (do not block quick replies during the tail_ms hold window).
     if (priority <= 5 && speaker != "CC") {
-        const bool has_dialogue = std::ranges::any_of(entries_, [fade_end](const Entry& e) {
-            return e.priority >= 7 && e.expires > fade_end;
+        const auto blocker = std::ranges::find_if(entries_, [fade_end](const Entry& e) {
+            return e.priority >= 7 && std::min(e.expires, e.speech_end) > fade_end;
         });
-        if (has_dialogue) return;
+        if (blocker != entries_.end()) {
+            if (cfg.log_unmatched_crc) {
+                const auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::min(blocker->expires, blocker->speech_end) - now).count();
+                log("sub: dropped (focus) spk={} prio={} blocked_by=prio={} rem={}ms text={}",
+                    speaker, priority, blocker->priority, rem_ms, text);
+            }
+            return;
+        }
     }
 
     for (auto& e : entries_) {
         if (e.speaker == speaker && e.text == text) {
             if (priority >= 8 || speaker == "Announcer") {
                 e.expires = std::max(e.expires, expires);
+                e.speech_end = std::max(e.speech_end, speech_end);
                 if (source_id != 0) e.source_id = source_id;
                 e.distance_alpha = std::clamp(distance_alpha, 0.1f, 1.0f);
                 e.play_seq = next_play_seq_++;
@@ -238,7 +318,7 @@ void SubtitleManager::push_line(std::string speaker, std::string text, int prior
     }
 
     entries_.push_back({std::move(speaker), std::move(text), priority, source_id, next_play_seq_++,
-                        std::clamp(distance_alpha, 0.1f, 1.0f), now, expires});
+                        std::clamp(distance_alpha, 0.1f, 1.0f), now, expires, speech_end});
 }
 
 void SubtitleManager::push_hud(std::string text, std::chrono::milliseconds ttl) {
@@ -268,18 +348,23 @@ void SubtitleManager::push_hud(std::string text, std::chrono::milliseconds ttl) 
 
 void SubtitleManager::clear_gameplay_lines() {
     entries_.clear();
+    cue_tracks_.clear();
 }
 
 void SubtitleManager::active_lines(std::vector<SubtitleLine>& out) const {
     out.clear();
     const auto now = std::chrono::steady_clock::now();
     std::erase_if(entries_, [now](const Entry& e) { return e.expires <= now; });
+    std::erase_if(cue_tracks_, [now](const ActiveCueTrack& tr) {
+        return now >= tr.started_at + tr.max_end;
+    });
 
-    const bool separate_cc = (config().cc_position != "inline");
-    const std::size_t max_dialogue = static_cast<std::size_t>(std::clamp(config().max_lines, 1, 10));
+    const auto& cfg = config();
+    const bool separate_cc = (cfg.cc_position != "inline");
+    const std::size_t max_dialogue = static_cast<std::size_t>(std::clamp(cfg.max_lines, 1, 10));
     std::size_t dialogue_count = 0;
     std::size_t cc_count = 0;
-    out.reserve(entries_.size());
+    out.reserve(entries_.size() + cue_tracks_.size() * 2);
     for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
         const bool is_sep_cc = (separate_cc && it->speaker == "CC");
         if (is_sep_cc) {
@@ -293,6 +378,23 @@ void SubtitleManager::active_lines(std::vector<SubtitleLine>& out) const {
         out.push_back({it->speaker, it->text, alpha * it->distance_alpha, slide});
     }
     std::reverse(out.begin(), out.end());
+
+    for (const auto& tr : cue_tracks_) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - tr.started_at);
+        for (const auto& cue : tr.cues) {
+            if (elapsed >= cue.start && elapsed <= cue.end && cue.end > cue.start) {
+                const float age_ms = static_cast<float>((elapsed - cue.start).count());
+                const float rem_ms = static_cast<float>((cue.end - elapsed).count());
+                const auto anim = compute_subtitle_anim(age_ms, rem_ms);
+                for (const auto& ln : cue.lines) {
+                    if (!cfg.enable_enemies && tr.priority == 2) continue;
+                    if (!cfg.enable_announcer && (ln.speaker == "Announcer" || tr.priority == 3)) continue;
+                    if (!cfg.enable_cc && ln.speaker == "CC") continue;
+                    out.push_back({ln.speaker, ln.text, anim.alpha * tr.distance_alpha, anim.slide});
+                }
+            }
+        }
+    }
 }
 
 std::vector<SubtitleLine> SubtitleManager::active_lines() const {

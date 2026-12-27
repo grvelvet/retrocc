@@ -300,6 +300,15 @@ void test_subtitle_manager_dialogue_focus(const std::filesystem::path& dir) {
     mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Stop, .source_id = 77}, dict);
     mgr.on_audio(AudioEvent{.crc32 = 0xdddd0001}, dict); // P5 now allowed
     assert(mgr.active_lines().size() == 5);
+
+    // 4. Dialogue focus stops blocking once speech_dur ends, even while ttl tail window keeps the line visible.
+    SubtitleManager tail_mgr;
+    tail_mgr.push_line("Crow", "Order", 8, std::chrono::milliseconds(2000), 1, 1.0f, std::chrono::milliseconds(400));
+    tail_mgr.push_line("Merc", "Can do!", 2, std::chrono::milliseconds(1500));
+    assert(tail_mgr.active_lines().size() == 1); // blocked during speech
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    tail_mgr.push_line("Merc", "Can do!", 2, std::chrono::milliseconds(1500));
+    assert(tail_mgr.active_lines().size() == 2); // allowed near end / tail window while Crow is still visible
 }
 
 void test_util_doc_and_config_roundtrip(const std::filesystem::path& dir) {
@@ -764,6 +773,88 @@ void test_core_hardening_fixes(const std::filesystem::path& dir) {
            "SRT splits cues on whitespace-only lines");
 }
 
+void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
+    const auto ddir = base_dir / "sidecar_cues";
+    std::filesystem::remove_all(ddir);
+    std::filesystem::create_directories(ddir / "cues");
+
+    {
+        std::ofstream sp(ddir / "speakers.tsv", std::ios::binary);
+        sp << "speaker_id\tdisplay_label\tcolor_hex\n"
+           << "Hero\tДжек\t#E8C468\n"
+           << "Guard\tДойл\t#7FA6C9\n";
+    }
+    {
+        std::ofstream s1(ddir / "cues" / "LONG_RADIO.srt", std::ios::binary);
+        s1 << "1\n00:00:00,000 --> 00:00:00,250\nДжек: Первая фраза\n\n"
+           << "2\n00:00:00,300 --> 00:00:01,500\nВторая фраза\n";
+    }
+    {
+        std::ofstream s2(ddir / "cues" / "0xeeee0002.srt", std::ios::binary);
+        s2 << "1\n00:00:00,000 --> 00:00:01,500\nДойл: По CRC\n";
+    }
+    {
+        std::ofstream s3(ddir / "cues" / "custom_sidecar.srt", std::ios::binary);
+        s3 << "1\n00:00:00,000 --> 00:00:01,500\nИз колонки 10\n";
+    }
+    {
+        std::ofstream s4(ddir / "cues" / "EMPTY_BAD.srt", std::ios::binary);
+        s4 << "not valid srt";
+    }
+    {
+        std::ofstream sub(ddir / "subtitles.tsv", std::ios::binary);
+        sub << "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\tcues_file\n"
+            << "eeee0001\t1\tLONG_RADIO\tGuard\t5.0\t7\tFallback\tЗапасной текст\t-\t-\n"
+            << "eeee0002\t2\tNO_FILE_MATCH\tGuard\t5.0\t7\tFallback2\tЗапасной 2\t-\t-\n"
+            << "eeee0003\t3\tCOL10_TEST\tHero\t5.0\t7\tFallback3\tЗапасной 3\t-\tcustom_sidecar.srt\n"
+            << "eeee0004\t4\tEMPTY_BAD\tGuard\t5.0\t7\tFallback4\tФоллбэк при битом SRT\t-\t-\n";
+    }
+
+    Dictionary dict;
+    expect(dict.load(ddir).has_value(), "sidecar dictionary loads");
+    expect(!dict.find_sound(0xeeee0001)->cues_path.empty(), "resolves cues/<sfx_define>.srt");
+    expect(!dict.find_sound(0xeeee0002)->cues_path.empty(), "resolves cues/0x<crc32>.srt");
+    expect(!dict.find_sound(0xeeee0003)->cues_path.empty(), "resolves optional column 10 cues_file");
+
+    SubtitleManager mgr;
+    mutable_config().clear_on_audio_stop = true;
+
+    // Sequential cue switching + speaker override/inheritance.
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0001, .source_id = 99}, dict);
+    auto lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].speaker == "Hero" && lines[0].text == "Первая фраза",
+           "first sidecar cue plays with resolved speaker");
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(380));
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].speaker == "Guard" && lines[0].text == "Вторая фраза",
+           "second sidecar cue switches and inherits entry speaker");
+
+    // Stop event fades out matching active cue track.
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Stop, .source_id = 99}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(360));
+    expect(mgr.active_lines().empty(), "Stop fades out sidecar cue track");
+
+    // Lookup by CRC and column-10 cues_file.
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0002, .source_id = 100}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].speaker == "Guard" && lines[0].text == "По CRC",
+           "CRC-named sidecar cue plays");
+
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0003, .source_id = 101}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].speaker == "Hero" && lines[0].text == "Из колонки 10",
+           "column-10 sidecar cue plays and inherits speaker");
+
+    // Invalid/empty sidecar falls back to static TSV line.
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0004, .source_id = 102}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Фоллбэк при битом SRT",
+           "malformed sidecar falls back to static TSV text");
+}
+
 } // namespace
 
 int main() {
@@ -782,6 +873,7 @@ int main() {
     test_event_bus_fifo_and_eviction();
     test_profile_host_shutdown_hooks();
     test_core_hardening_fixes(dir);
+    test_sidecar_cues_srt(dir);
     std::filesystem::remove_all(dir);
     std::cout << "All RetroCC core tests passed.\n";
     return 0;

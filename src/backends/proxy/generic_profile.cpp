@@ -24,6 +24,9 @@
 #ifdef RETROCC_HOOK_MILES
 #include "miles_sensor.hpp"
 #endif
+#ifdef RETROCC_HOOK_CRYSOUND
+#include "crysound_sensor.hpp"
+#endif
 #ifdef RETROCC_HOOK_XAUDIO2
 #include "xaudio2_sensor.hpp"
 #endif
@@ -160,6 +163,9 @@ void init() {
 #endif
 #ifdef RETROCC_HOOK_MILES
     if (hook_enabled(m, "miles")) h.sensors.push_back(std::make_unique<backends::miles::MilesSensor>(h.bus));
+#endif
+#ifdef RETROCC_HOOK_CRYSOUND
+    if (hook_enabled(m, "crysound")) h.sensors.push_back(std::make_unique<backends::crysound::CrySoundSensor>(h.bus));
 #endif
 #ifdef RETROCC_HOOK_XAUDIO2
     if (hook_enabled(m, "xaudio2")) h.sensors.push_back(std::make_unique<backends::xaudio2::XAudio2Sensor>(h.bus));

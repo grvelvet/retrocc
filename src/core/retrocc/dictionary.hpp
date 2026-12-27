@@ -21,6 +21,7 @@ struct SoundEntry {
     int priority{0};
     std::chrono::milliseconds ttl{3000};
     std::uint32_t duration_ms{0};
+    std::filesystem::path cues_path{};
 };
 
 struct SpeakerStyle {

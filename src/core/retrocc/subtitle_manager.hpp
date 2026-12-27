@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "retrocc/dictionary.hpp"
+#include "retrocc/srt_player.hpp"
 #include "retrocc/types.hpp"
 
 namespace retrocc {
@@ -26,7 +27,8 @@ public:
     void push_line(std::string speaker, std::string text, int priority,
                    std::chrono::milliseconds ttl = std::chrono::seconds(3),
                    std::uint64_t source_id = 0,
-                   float distance_alpha = 1.0f);
+                   float distance_alpha = 1.0f,
+                   std::chrono::milliseconds speech_dur = std::chrono::milliseconds{0});
     void push_hud(std::string text, std::chrono::milliseconds ttl = std::chrono::milliseconds(2600));
     void clear_gameplay_lines();
 
@@ -61,15 +63,31 @@ private:
         float distance_alpha{1.0f};
         std::chrono::steady_clock::time_point shown_at;
         std::chrono::steady_clock::time_point expires;
+        std::chrono::steady_clock::time_point speech_end;
     };
 
     struct HudEntry {
         std::string text;
         std::chrono::steady_clock::time_point shown_at;
         std::chrono::steady_clock::time_point expires;
+        std::chrono::steady_clock::time_point speech_end;
+    };
+
+    struct ActiveCueTrack {
+        std::string default_speaker;
+        int priority{0};
+        std::uint64_t source_id{0};
+        std::uint64_t play_seq{0};
+        float distance_alpha{1.0f};
+        std::uint32_t crc32{0};
+        std::string sfx_define;
+        std::chrono::steady_clock::time_point started_at;
+        std::chrono::milliseconds max_end{};
+        std::vector<SrtPlayer::Cue> cues;
     };
 
     mutable std::vector<Entry> entries_;
+    mutable std::vector<ActiveCueTrack> cue_tracks_;
     std::uint64_t next_play_seq_{1};
     mutable std::vector<HudEntry> hud_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> hud_seen_;

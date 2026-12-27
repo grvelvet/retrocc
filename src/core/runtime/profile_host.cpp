@@ -124,6 +124,7 @@ void ProfileHost::reload_all() {
         log("reload dictionary failed: {}", r.error());
     } else {
         log("reload: {} sound lines, {} ui lines ({})", dict.sound_count(), dict.ui_count(), config().lang);
+        subs.clear_gameplay_lines();
         docs.load(lang_dir / "docs.tsv");
     }
 }

@@ -14,7 +14,7 @@ add_subdirectory(render)
 # Helper for game profiles:
 #   retrocc_add_game_dll(<target>
 #       PROXY    <version|winmm|dinput8>
-#       [HOOKS   <openal|dsound|miles|xaudio2|waveout|media ...>]
+#       [HOOKS   <openal|dsound|miles|crysound|xaudio2|waveout|media ...>]
 #       [SOURCES <file.cpp ...>]   # Optional: omit for Zero-C++ generic_profile.cpp
 #   )
 function(retrocc_add_game_dll TARGET_NAME)
@@ -47,6 +47,9 @@ function(retrocc_add_game_dll TARGET_NAME)
         elseif(_hook STREQUAL "miles")
             list(APPEND _hook_sources "${CMAKE_SOURCE_DIR}/src/backends/hooks/miles/miles_sensor.cpp")
             list(APPEND _hook_includes "${CMAKE_SOURCE_DIR}/src/backends/hooks/miles")
+        elseif(_hook STREQUAL "crysound")
+            list(APPEND _hook_sources "${CMAKE_SOURCE_DIR}/src/backends/hooks/crysound/crysound_sensor.cpp")
+            list(APPEND _hook_includes "${CMAKE_SOURCE_DIR}/src/backends/hooks/crysound")
         elseif(_hook STREQUAL "xaudio2")
             list(APPEND _hook_sources "${CMAKE_SOURCE_DIR}/src/backends/hooks/xaudio2/xaudio2_sensor.cpp")
             list(APPEND _hook_includes "${CMAKE_SOURCE_DIR}/src/backends/hooks/xaudio2")

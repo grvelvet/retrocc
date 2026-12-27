@@ -17,8 +17,55 @@
 namespace retrocc {
 namespace {
 
-// subtitles.tsv: crc32_u8 sfx_id sfx_define speaker duration_sec priority text_en text_ru [fingerprint]
-enum SubCol : std::size_t { kCrcU8, kId, kDefine, kSpeaker, kDuration, kPriority, kTextEn, kTextRu, kFingerprint, kSubMax };
+// subtitles.tsv: crc32_u8 sfx_id sfx_define speaker duration_sec priority text_en text_ru [fingerprint] [cues_file]
+enum SubCol : std::size_t { kCrcU8, kId, kDefine, kSpeaker, kDuration, kPriority, kTextEn, kTextRu, kFingerprint, kCuesFile, kSubMax };
+
+std::string_view stem_of_define(std::string_view def) {
+    if (const auto slash = def.find_last_of("/\\"); slash != std::string_view::npos) {
+        def.remove_prefix(slash + 1);
+    }
+    if (const auto dot = def.rfind('.'); dot != std::string_view::npos && dot > 0) {
+        def = def.substr(0, dot);
+    }
+    return def;
+}
+
+std::filesystem::path resolve_cues_path(const std::filesystem::path& lang_dir,
+                                        std::string_view sfx_define,
+                                        std::uint32_t crc,
+                                        std::string_view cues_col) {
+    std::error_code ec;
+    auto exists_file = [&](const std::filesystem::path& p) {
+        ec.clear();
+        return std::filesystem::is_regular_file(p, ec);
+    };
+
+    if (!cues_col.empty() && cues_col != "-") {
+        const auto direct = lang_dir / cues_col;
+        if (exists_file(direct)) return direct;
+        if (cues_col.find_first_of("/\\") == std::string_view::npos) {
+            const auto in_cues = lang_dir / "cues" / cues_col;
+            if (exists_file(in_cues)) return in_cues;
+        }
+    }
+
+    const auto cues_dir = lang_dir / "cues";
+    if (crc != 0) {
+        const auto by_crc_prefixed = cues_dir / std::format("0x{:08x}.srt", crc);
+        if (exists_file(by_crc_prefixed)) return by_crc_prefixed;
+        const auto by_crc_bare = cues_dir / std::format("{:08x}.srt", crc);
+        if (exists_file(by_crc_bare)) return by_crc_bare;
+    }
+
+    if (!sfx_define.empty()) {
+        const std::string_view stem = stem_of_define(sfx_define);
+        if (!stem.empty()) {
+            const auto by_def = cues_dir / std::format("{}.srt", stem);
+            if (exists_file(by_def)) return by_def;
+        }
+    }
+    return {};
+}
 
 std::optional<std::uint32_t> parse_hex(std::string_view s) {
     if (s.empty()) return std::nullopt;
@@ -108,6 +155,9 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
         const int read_ms = static_cast<int>(utf8_chars) * 50;
         const int ms = std::clamp(std::max(audio_ms, read_ms), 1500, 30000);
         const auto dur_ms = static_cast<std::uint32_t>(std::max(0.0, dur * 1000.0));
+        const auto crc_opt = parse_hex(col[kCrcU8]);
+        const std::uint32_t crc_val = (crc_opt && *crc_opt != 0) ? *crc_opt : 0u;
+        const std::string_view cues_col = (i > kCuesFile) ? col[kCuesFile] : std::string_view{};
         const std::size_t idx = entries_.size();
         entries_.push_back({
             .sfx_define = std::string(col[kDefine]),
@@ -116,10 +166,11 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
             .priority = parse_int(col[kPriority], 1),
             .ttl = std::chrono::milliseconds(ms),
             .duration_ms = dur_ms,
+            .cues_path = resolve_cues_path(lang_dir, col[kDefine], crc_val, cues_col),
         });
 
-        if (auto crc = parse_hex(col[kCrcU8]); crc && *crc != 0) {
-            sounds_.try_emplace(*crc, idx);
+        if (crc_val != 0) {
+            sounds_.try_emplace(crc_val, idx);
         }
         if (const int sid = parse_int(col[kId], 0); sid > 0) {
             sounds_by_id_.try_emplace(static_cast<std::uint32_t>(sid), idx);

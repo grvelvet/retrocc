@@ -1,0 +1,565 @@
+#include "crysound_sensor.hpp"
+#include "audio_common.hpp"
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include <safetyhook.hpp>
+
+#include "hook_utils.hpp"
+#include "retrocc/log.hpp"
+#include "retrocc/util.hpp"
+
+namespace retrocc::backends::crysound {
+namespace {
+
+// FMOD 3.x FSOUND_MODES bitflags (fmod.h).
+constexpr unsigned int kFsoundLoadMemory = 0x00008000u;
+constexpr unsigned int kFsoundLoadRaw = 0x00010000u;
+
+constexpr std::size_t kMaxMemoryBytes = 64u * 1024u * 1024u;
+constexpr std::size_t kMaxDiskWavBytes = 32u * 1024u * 1024u;
+constexpr std::uint64_t kChannelSourceBase = 0x4353000000000000ULL;
+
+using PFN_SampleGetName = const char*(WINAPI*)(void* sample);
+using PFN_StreamGetSample = void*(WINAPI*)(void* stream);
+using PFN_3DGetAttributes = signed char(WINAPI*)(int channel, float* pos, float* vel);
+using PFN_3DListenerGetAttributes = void(WINAPI*)(float* pos, float* vel, float* fx, float* fy, float* fz,
+                                                  float* tx, float* ty, float* tz);
+using PFN_GetPan = int(WINAPI*)(int channel);
+
+struct SoundInfo {
+    PcmDigest digest{};
+    std::string resource_name;
+};
+
+struct State {
+    std::mutex mtx;
+    std::atomic<EventBus*> bus{nullptr};
+    std::atomic<bool> hooked{false};
+    std::atomic<bool> init_failed{false};
+    std::atomic<int> logged_loads{0};
+
+    safetyhook::InlineHook sample_load;
+    safetyhook::InlineHook stream_open;
+    safetyhook::InlineHook play_sound;
+    safetyhook::InlineHook play_sound_ex;
+    safetyhook::InlineHook stream_play;
+    safetyhook::InlineHook stream_play_ex;
+    safetyhook::InlineHook sample_free;
+    safetyhook::InlineHook stream_close;
+    safetyhook::InlineHook stop_sound;
+    safetyhook::InlineHook set_paused;
+    safetyhook::InlineHook set_3d_attrs;
+
+    std::atomic<PFN_SampleGetName> sample_get_name{nullptr};
+    std::atomic<PFN_StreamGetSample> stream_get_sample{nullptr};
+    std::atomic<PFN_3DGetAttributes> get_3d_attrs{nullptr};
+    std::atomic<PFN_3DListenerGetAttributes> listener_get_attrs{nullptr};
+    std::atomic<PFN_GetPan> get_pan{nullptr};
+
+    std::unordered_map<void*, SoundInfo> samples;
+    std::unordered_map<void*, SoundInfo> streams;
+    std::unordered_map<int, SoundInfo> pending_paused;
+    std::unordered_set<int> has_3d_pos;
+};
+
+// Intentionally leaked to avoid unhooking during process shutdown under OS Loader Lock.
+State& st() {
+    static State& s = *new State;
+    return s;
+}
+
+std::uint16_t read_u16(const std::byte* p) noexcept {
+    std::uint16_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+std::uint32_t read_u32(const std::byte* p) noexcept {
+    std::uint32_t v = 0;
+    std::memcpy(&v, p, sizeof(v));
+    return v;
+}
+
+// Parses a standard RIFF/WAVE PCM buffer and computes its PcmDigest.
+bool digest_riff_wav(std::span<const std::byte> data, PcmDigest& out) noexcept {
+    if (data.size() < 44) return false;
+    if (std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0) {
+        return false;
+    }
+
+    std::uint16_t audio_fmt = 0;
+    std::uint16_t channels = 0;
+    std::uint32_t sample_rate = 0;
+    std::uint16_t bits_per_sample = 0;
+    bool have_fmt = false;
+    std::span<const std::byte> pcm;
+
+    std::size_t off = 12;
+    while (off + 8 <= data.size()) {
+        const std::byte* hdr = data.data() + off;
+        const std::uint32_t chunk_sz = read_u32(hdr + 4);
+        const std::size_t payload = off + 8;
+        if (chunk_sz > data.size() - payload) {
+            // Allow truncated final 'data' chunk if we already saw valid fmt.
+            if (have_fmt && std::memcmp(hdr, "data", 4) == 0 && payload < data.size()) {
+                pcm = data.subspan(payload);
+            }
+            break;
+        }
+        if (std::memcmp(hdr, "fmt ", 4) == 0 && chunk_sz >= 16) {
+            audio_fmt = read_u16(data.data() + payload);
+            channels = read_u16(data.data() + payload + 2);
+            sample_rate = read_u32(data.data() + payload + 4);
+            bits_per_sample = read_u16(data.data() + payload + 14);
+            have_fmt = true;
+        } else if (std::memcmp(hdr, "data", 4) == 0) {
+            pcm = data.subspan(payload, chunk_sz);
+            if (have_fmt) break;
+        }
+        const std::size_t padded = static_cast<std::size_t>(chunk_sz) + (chunk_sz & 1u);
+        if (padded > data.size() - payload) break;
+        off = payload + padded;
+    }
+
+    if (!have_fmt || audio_fmt != 1 || pcm.empty()) return false;
+    if ((bits_per_sample != 8 && bits_per_sample != 16) || channels == 0 || channels > 8 ||
+        sample_rate < 4000 || sample_rate > 192000) {
+        return false;
+    }
+    out = PcmDigest::compute(pcm, sample_rate, channels, bits_per_sample);
+    return out.crc != 0;
+}
+
+std::string safe_cstr(const char* p) noexcept {
+    if (!p) return {};
+    const std::size_t max_len = 512;
+    const std::size_t n = ::strnlen(p, max_len);
+    if (n == 0) return {};
+    return std::string(p, n);
+}
+
+std::string extract_stem(std::string_view path) {
+    if (path.empty()) return {};
+    const auto slash = path.find_last_of("\\/");
+    std::string_view base = (slash == std::string_view::npos) ? path : path.substr(slash + 1);
+    const auto dot = base.rfind('.');
+    if (dot != std::string_view::npos && dot > 0) base = base.substr(0, dot);
+    return std::string(base);
+}
+
+SoundInfo build_sound_info(const char* name_or_data, unsigned int mode, int memlength, void* handle, bool is_stream) noexcept {
+    SoundInfo info{};
+    try {
+        if ((mode & kFsoundLoadMemory) != 0) {
+            if (name_or_data && memlength > 0 && static_cast<std::size_t>(memlength) <= kMaxMemoryBytes) {
+                const auto bytes = std::span(reinterpret_cast<const std::byte*>(name_or_data),
+                                             static_cast<std::size_t>(memlength));
+                if (!digest_riff_wav(bytes, info.digest) && (mode & kFsoundLoadRaw) != 0) {
+                    info.digest = PcmDigest::compute(bytes, 0, 0, 0, false);
+                }
+            }
+        } else if (name_or_data) {
+            const std::string path_str = safe_cstr(name_or_data);
+            if (!path_str.empty()) {
+                info.resource_name = extract_stem(path_str);
+                const std::string low = to_lower_ascii(path_str);
+                if (low.ends_with(".wav")) {
+                    std::error_code ec;
+                    const std::filesystem::path fp(path_str);
+                    if (std::filesystem::is_regular_file(fp, ec)) {
+                        const auto sz = std::filesystem::file_size(fp, ec);
+                        if (!ec && sz >= 44 && sz <= kMaxDiskWavBytes) {
+                            std::ifstream in(fp, std::ios::binary);
+                            if (in) {
+                                std::vector<std::byte> buf(static_cast<std::size_t>(sz));
+                                if (in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()))) {
+                                    digest_riff_wav(buf, info.digest);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        auto& s = st();
+        if (info.resource_name.empty() && handle) {
+            const auto get_stream_sample = s.stream_get_sample.load(std::memory_order_acquire);
+            const auto get_sample_name = s.sample_get_name.load(std::memory_order_acquire);
+            void* sample_ptr = is_stream && get_stream_sample ? get_stream_sample(handle) : (is_stream ? nullptr : handle);
+            if (sample_ptr && get_sample_name) {
+                const std::string sname = safe_cstr(get_sample_name(sample_ptr));
+                if (!sname.empty()) info.resource_name = extract_stem(sname);
+            }
+        }
+    } catch (...) {
+        // Never allow C++ exceptions to unwind across crysound.dll hooks.
+    }
+    return info;
+}
+
+void record_loaded(void* handle, bool is_stream, const char* name_or_data, unsigned int mode, int memlength) noexcept {
+    if (!handle) return;
+    SoundInfo info = build_sound_info(name_or_data, mode, memlength, handle, is_stream);
+    if (info.digest.crc == 0 && info.resource_name.empty()) return;
+
+    auto& s = st();
+    if (const int n = s.logged_loads.fetch_add(1); n < 12) {
+        log("crysound: {} load mem={} mode=0x{:x} len={} name='{}' crc=0x{:08x} fp=0x{:016x} {}Hz/{}ch/{}bit",
+            is_stream ? "stream" : "sample",
+            (mode & kFsoundLoadMemory) != 0 ? 1 : 0,
+            mode, memlength, info.resource_name,
+            info.digest.crc, info.digest.fp,
+            info.digest.sample_rate, info.digest.channels, info.digest.bits_per_sample);
+    }
+
+    std::scoped_lock lock(s.mtx);
+    auto& map = is_stream ? s.streams : s.samples;
+    map[handle] = std::move(info);
+}
+
+void query_3d_params(int ch, float& out_dist, bool& out_relative, float& out_pan) noexcept {
+    out_dist = 0.0f;
+    out_relative = true;
+    out_pan = 0.0f;
+
+    auto& s = st();
+    bool tracked_3d = false;
+    {
+        std::scoped_lock lock(s.mtx);
+        tracked_3d = s.has_3d_pos.contains(ch);
+    }
+
+    const auto get_attrs = s.get_3d_attrs.load(std::memory_order_acquire);
+    const auto get_listener = s.listener_get_attrs.load(std::memory_order_acquire);
+    if (get_attrs && get_listener) {
+        float spos[3]{}, svel[3]{};
+        if (get_attrs(ch, spos, svel) != 0) {
+            const bool nonzero = (spos[0] != 0.0f || spos[1] != 0.0f || spos[2] != 0.0f);
+            if (tracked_3d || nonzero) {
+                float lpos[3]{}, lvel[3]{};
+                float fx = 0.0f, fy = 0.0f, fz = 1.0f;
+                float tx = 0.0f, ty = 1.0f, tz = 0.0f;
+                get_listener(lpos, lvel, &fx, &fy, &fz, &tx, &ty, &tz);
+                const float dx = spos[0] - lpos[0];
+                const float dy = spos[1] - lpos[1];
+                const float dz = spos[2] - lpos[2];
+                out_dist = std::hypot(dx, dy, dz);
+                out_relative = false;
+                // FMOD 3 uses left-handed coordinates: right = cross(top, forward).
+                const float rx = ty * fz - tz * fy;
+                const float ry = tz * fx - tx * fz;
+                const float rz = tx * fy - ty * fx;
+                out_pan = compute_spatial_pan(dx, dy, dz, rx, ry, rz, out_dist);
+                return;
+            }
+        }
+    }
+
+    if (const auto pan_fn = s.get_pan.load(std::memory_order_acquire)) {
+        const int p = pan_fn(ch);
+        if (p >= 0 && p <= 255) {
+            out_pan = std::clamp((static_cast<float>(p) - 128.0f) / 127.0f, -1.0f, 1.0f);
+        }
+    }
+}
+
+void emit_play_info(int played_ch, SoundInfo info) noexcept {
+    if (played_ch < 0) return;
+    auto& s = st();
+    EventBus* bus = s.bus.load(std::memory_order_acquire);
+    if (!bus) return;
+    float dist = 0.0f;
+    bool is_rel = true;
+    float pan = 0.0f;
+    query_3d_params(played_ch, dist, is_rel, pan);
+    const std::uint64_t source_id = kChannelSourceBase | static_cast<std::uint32_t>(played_ch);
+    AudioEvent ev = info.digest.to_play_event(source_id, dist, is_rel, pan);
+    ev.resource_name = std::move(info.resource_name);
+    if (EventBus* cur = s.bus.load(std::memory_order_acquire)) {
+        cur->push(std::move(ev));
+    }
+}
+
+bool resolve_sound_info(void* handle, bool is_stream, SoundInfo& out) noexcept {
+    if (!handle) return false;
+    auto& s = st();
+    {
+        std::scoped_lock lock(s.mtx);
+        const auto& map = is_stream ? s.streams : s.samples;
+        if (const auto it = map.find(handle); it != map.end()) {
+            out = it->second;
+            return true;
+        }
+    }
+    if (!is_stream) {
+        if (const auto get_sample_name = s.sample_get_name.load(std::memory_order_acquire)) {
+            const std::string sname = safe_cstr(get_sample_name(handle));
+            if (!sname.empty()) {
+                out = {};
+                out.resource_name = extract_stem(sname);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void emit_play(int played_ch, void* handle, bool is_stream, bool startpaused = false) noexcept {
+    if (played_ch < 0 || !handle) return;
+    auto& s = st();
+    if (!s.bus.load(std::memory_order_acquire)) return;
+
+    SoundInfo info{};
+    if (!resolve_sound_info(handle, is_stream, info)) return;
+
+    if (startpaused) {
+        std::scoped_lock lock(s.mtx);
+        s.has_3d_pos.erase(played_ch);
+        s.pending_paused[played_ch] = std::move(info);
+        return;
+    }
+    {
+        std::scoped_lock lock(s.mtx);
+        s.pending_paused.erase(played_ch);
+    }
+    emit_play_info(played_ch, std::move(info));
+}
+
+void* WINAPI hk_sample_load(int index, const char* name_or_data, unsigned int mode, int memlength) {
+    auto& s = st();
+    void* ret = s.sample_load.stdcall<void*>(index, name_or_data, mode, memlength);
+    record_loaded(ret, false, name_or_data, mode, memlength);
+    return ret;
+}
+
+void* WINAPI hk_stream_open(const char* name_or_data, unsigned int mode, int memlength) {
+    auto& s = st();
+    void* ret = s.stream_open.stdcall<void*>(name_or_data, mode, memlength);
+    record_loaded(ret, true, name_or_data, mode, memlength);
+    return ret;
+}
+
+int WINAPI hk_play_sound(int channel, void* sptr) {
+    auto& s = st();
+    const int ch = s.play_sound.stdcall<int>(channel, sptr);
+    emit_play(ch, sptr, false);
+    return ch;
+}
+
+int WINAPI hk_play_sound_ex(int channel, void* sptr, void* dsp, signed char startpaused) {
+    auto& s = st();
+    const int ch = s.play_sound_ex.stdcall<int>(channel, sptr, dsp, startpaused);
+    emit_play(ch, sptr, false, startpaused != 0);
+    return ch;
+}
+
+int WINAPI hk_stream_play(int channel, void* stream) {
+    auto& s = st();
+    const int ch = s.stream_play.stdcall<int>(channel, stream);
+    emit_play(ch, stream, true);
+    return ch;
+}
+
+int WINAPI hk_stream_play_ex(int channel, void* stream, void* dsp, signed char startpaused) {
+    auto& s = st();
+    const int ch = s.stream_play_ex.stdcall<int>(channel, stream, dsp, startpaused);
+    emit_play(ch, stream, true, startpaused != 0);
+    return ch;
+}
+
+signed char WINAPI hk_set_paused(int channel, signed char paused) {
+    auto& s = st();
+    const signed char res = s.set_paused.stdcall<signed char>(channel, paused);
+    if (res != 0 && !paused && channel >= 0) {
+        SoundInfo info{};
+        bool emit = false;
+        {
+            std::scoped_lock lock(s.mtx);
+            if (const auto it = s.pending_paused.find(channel); it != s.pending_paused.end()) {
+                info = std::move(it->second);
+                s.pending_paused.erase(it);
+                emit = true;
+            }
+        }
+        if (emit) emit_play_info(channel, std::move(info));
+    }
+    return res;
+}
+
+void WINAPI hk_sample_free(void* sptr) {
+    auto& s = st();
+    if (sptr) {
+        std::scoped_lock lock(s.mtx);
+        s.samples.erase(sptr);
+    }
+    s.sample_free.stdcall<void>(sptr);
+}
+
+signed char WINAPI hk_stream_close(void* stream) {
+    auto& s = st();
+    if (stream) {
+        std::scoped_lock lock(s.mtx);
+        s.streams.erase(stream);
+    }
+    return s.stream_close.stdcall<signed char>(stream);
+}
+
+signed char WINAPI hk_3d_set_attributes(int channel, const float* pos, const float* vel) {
+    auto& s = st();
+    const signed char res = s.set_3d_attrs.stdcall<signed char>(channel, pos, vel);
+    if (res != 0 && channel >= 0 && pos) {
+        std::scoped_lock lock(s.mtx);
+        s.has_3d_pos.insert(channel);
+    }
+    return res;
+}
+
+signed char WINAPI hk_stop_sound(int channel) {
+    auto& s = st();
+    if (channel >= 0) {
+        {
+            std::scoped_lock lock(s.mtx);
+            s.pending_paused.erase(channel);
+            s.has_3d_pos.erase(channel);
+        }
+        if (EventBus* bus = s.bus.load(std::memory_order_acquire)) {
+            bus->push(AudioEvent{
+                .kind = AudioEvent::Kind::Stop,
+                .source_id = kChannelSourceBase | static_cast<std::uint32_t>(channel),
+            });
+        }
+    }
+    return s.stop_sound.stdcall<signed char>(channel);
+}
+
+bool try_install_hooks() {
+    auto& s = st();
+    if (s.hooked.load(std::memory_order_acquire) || s.init_failed.load(std::memory_order_acquire)) {
+        return s.hooked.load(std::memory_order_acquire);
+    }
+
+    HMODULE mod = GetModuleHandleA("crysound.dll");
+    if (!mod) return false;
+
+    auto hook_exp = [&](const char* name, void* fn, safetyhook::InlineHook& out) -> bool {
+        if (void* p = reinterpret_cast<void*>(GetProcAddress(mod, name))) {
+            return install_inline_hook(out, p, fn);
+        }
+        return false;
+    };
+
+    s.sample_get_name.store(reinterpret_cast<PFN_SampleGetName>(GetProcAddress(mod, "_CS_Sample_GetName@4")),
+                            std::memory_order_release);
+    s.stream_get_sample.store(reinterpret_cast<PFN_StreamGetSample>(GetProcAddress(mod, "_CS_Stream_GetSample@4")),
+                              std::memory_order_release);
+    s.get_3d_attrs.store(reinterpret_cast<PFN_3DGetAttributes>(GetProcAddress(mod, "_CS_3D_GetAttributes@12")),
+                         std::memory_order_release);
+    s.listener_get_attrs.store(reinterpret_cast<PFN_3DListenerGetAttributes>(GetProcAddress(mod, "_CS_3D_Listener_GetAttributes@32")),
+                               std::memory_order_release);
+    s.get_pan.store(reinterpret_cast<PFN_GetPan>(GetProcAddress(mod, "_CS_GetPan@4")),
+                    std::memory_order_release);
+
+    const bool ok_load = hook_exp("_CS_Sample_Load@16", reinterpret_cast<void*>(&hk_sample_load), s.sample_load);
+    const bool ok_stream_open = hook_exp("_CS_Stream_OpenFile@12", reinterpret_cast<void*>(&hk_stream_open), s.stream_open);
+    const bool ok_play = hook_exp("_CS_PlaySound@8", reinterpret_cast<void*>(&hk_play_sound), s.play_sound);
+    const bool ok_play_ex = hook_exp("_CS_PlaySoundEx@16", reinterpret_cast<void*>(&hk_play_sound_ex), s.play_sound_ex);
+    const bool ok_splay = hook_exp("_CS_Stream_Play@8", reinterpret_cast<void*>(&hk_stream_play), s.stream_play);
+    const bool ok_splay_ex = hook_exp("_CS_Stream_PlayEx@16", reinterpret_cast<void*>(&hk_stream_play_ex), s.stream_play_ex);
+
+    hook_exp("_CS_Sample_Free@4", reinterpret_cast<void*>(&hk_sample_free), s.sample_free);
+    hook_exp("_CS_Stream_Close@4", reinterpret_cast<void*>(&hk_stream_close), s.stream_close);
+    hook_exp("_CS_StopSound@4", reinterpret_cast<void*>(&hk_stop_sound), s.stop_sound);
+    hook_exp("_CS_SetPaused@8", reinterpret_cast<void*>(&hk_set_paused), s.set_paused);
+    const bool ok_3d = hook_exp("_CS_3D_SetAttributes@12", reinterpret_cast<void*>(&hk_3d_set_attributes), s.set_3d_attrs);
+
+    if (!ok_play && !ok_play_ex && !ok_splay && !ok_splay_ex) {
+        s.set_3d_attrs = {};
+        s.set_paused = {};
+        s.stop_sound = {};
+        s.stream_close = {};
+        s.sample_free = {};
+        s.stream_play_ex = {};
+        s.stream_play = {};
+        s.play_sound_ex = {};
+        s.play_sound = {};
+        s.stream_open = {};
+        s.sample_load = {};
+        s.init_failed.store(true, std::memory_order_release);
+        log("crysound: failed to hook any play exports in crysound.dll");
+        return false;
+    }
+
+    s.hooked.store(true, std::memory_order_release);
+    log("crysound: CrySoundSensor ready (load={} stream_open={} play={}/{} splay={}/{} 3d={})",
+        ok_load, ok_stream_open, ok_play, ok_play_ex, ok_splay, ok_splay_ex, ok_3d);
+    return true;
+}
+
+} // namespace
+
+CrySoundSensor::CrySoundSensor(EventBus& bus) {
+    st().bus.store(&bus, std::memory_order_release);
+}
+
+std::expected<void, std::string> CrySoundSensor::init() {
+    if (!try_install_hooks()) {
+        if (st().init_failed.load(std::memory_order_acquire)) {
+            return std::unexpected("failed to hook crysound.dll exports");
+        }
+        log("crysound: waiting for crysound.dll");
+    }
+    return {};
+}
+
+void CrySoundSensor::poll_state() {
+    if (!st().hooked.load(std::memory_order_acquire)) {
+        try_install_hooks();
+    }
+}
+
+void CrySoundSensor::shutdown() {
+    auto& s = st();
+    s.bus.store(nullptr, std::memory_order_release);
+    s.set_3d_attrs = {};
+    s.set_paused = {};
+    s.stop_sound = {};
+    s.stream_close = {};
+    s.sample_free = {};
+    s.stream_play_ex = {};
+    s.stream_play = {};
+    s.play_sound_ex = {};
+    s.play_sound = {};
+    s.stream_open = {};
+    s.sample_load = {};
+    s.sample_get_name.store(nullptr, std::memory_order_release);
+    s.stream_get_sample.store(nullptr, std::memory_order_release);
+    s.get_3d_attrs.store(nullptr, std::memory_order_release);
+    s.listener_get_attrs.store(nullptr, std::memory_order_release);
+    s.get_pan.store(nullptr, std::memory_order_release);
+    s.logged_loads.store(0, std::memory_order_relaxed);
+    s.hooked.store(false, std::memory_order_release);
+    s.init_failed.store(false, std::memory_order_release);
+    std::scoped_lock lock(s.mtx);
+    s.samples.clear();
+    s.streams.clear();
+    s.pending_paused.clear();
+    s.has_3d_pos.clear();
+}
+
+} // namespace retrocc::backends::crysound

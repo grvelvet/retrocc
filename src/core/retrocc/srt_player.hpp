@@ -13,11 +13,6 @@ class Dictionary;
 // Game-agnostic .srt parser and steady_clock playback timer.
 class SrtPlayer {
 public:
-    void on_media(const MediaEvent& ev, const Dictionary* dict = nullptr);
-    void update(std::vector<SubtitleLine>& out_lines);
-    bool is_active() const noexcept { return active_; }
-
-private:
     struct Cue {
         std::chrono::milliseconds start{};
         std::chrono::milliseconds end{};
@@ -26,6 +21,11 @@ private:
 
     static std::vector<Cue> load_srt(const std::filesystem::path& path, const Dictionary* dict);
 
+    void on_media(const MediaEvent& ev, const Dictionary* dict = nullptr);
+    void update(std::vector<SubtitleLine>& out_lines);
+    bool is_active() const noexcept { return active_; }
+
+private:
     bool active_{false};
     bool synced_to_audio_{false};
     std::string media_name_;
