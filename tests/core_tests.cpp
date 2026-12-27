@@ -819,11 +819,12 @@ void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
     SubtitleManager mgr;
     mutable_config().clear_on_audio_stop = true;
 
-    // Sequential cue switching + speaker override/inheritance.
+    // Sequential cue switching + speaker override/inheritance + dialogue focus against barks.
     mgr.on_audio(AudioEvent{.crc32 = 0xeeee0001, .source_id = 99}, dict);
+    mgr.push_line("Guard", "Should be blocked by active sidecar dialogue", 4, std::chrono::seconds(5));
     auto lines = mgr.active_lines();
     expect(lines.size() == 1 && lines[0].speaker == "Hero" && lines[0].text == "Первая фраза",
-           "first sidecar cue plays with resolved speaker");
+           "first sidecar cue plays with resolved speaker and blocks priority<=5 bark");
 
     std::this_thread::sleep_for(std::chrono::milliseconds(380));
     lines = mgr.active_lines();
@@ -840,6 +841,10 @@ void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
     lines = mgr.active_lines();
     expect(lines.size() == 1 && lines[0].speaker == "Guard" && lines[0].text == "По CRC",
            "CRC-named sidecar cue plays");
+
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0002, .source_id = 100}, dict);
+    expect(mgr.active_lines().empty(), "retriggered priority<8 sidecar cue respects cooldown");
 
     mgr.clear_gameplay_lines();
     mgr.on_audio(AudioEvent{.crc32 = 0xeeee0003, .source_id = 101}, dict);

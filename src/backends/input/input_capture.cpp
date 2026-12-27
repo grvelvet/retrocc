@@ -43,6 +43,7 @@ std::atomic<bool> g_wnd_wheel_seen{false};
 std::atomic<bool> g_wnd_char_seen{false};
 std::atomic<bool> g_wnd_key_seen{false};
 bool g_prev_text_vks[256]{};
+bool g_was_text_input{false};
 std::atomic<int> g_owner{static_cast<int>(CursorOwner::System)};
 
 struct LastRawPacket {
@@ -705,6 +706,7 @@ void begin_capture(HWND hwnd) {
     g_wnd_char_seen.store(false, std::memory_order_relaxed);
     g_wnd_key_seen.store(false, std::memory_order_relaxed);
     std::memset(g_prev_text_vks, 0, sizeof(g_prev_text_vks));
+    g_was_text_input = false;
     {
         std::scoped_lock lock(g_mouse_mtx);
         g_last_raw = {};
@@ -924,6 +926,13 @@ void feed_imgui(ImGuiIO& io) {
 
     // Fallback for games (e.g. DirectInput8) whose message loop skips TranslateMessage / WM_CHAR.
     if (focused && io.WantTextInput) {
+        if (!g_was_text_input) {
+            // Seed currently-held keys so clicking into a box while holding a key never fires a bogus press.
+            for (int vk = 0; vk < 256; ++vk) {
+                g_prev_text_vks[vk] = (real_async_key_state(vk) & 0x8000) != 0;
+            }
+            g_was_text_input = true;
+        }
         const bool need_char = !g_wnd_char_seen.load(std::memory_order_relaxed);
         const bool need_key = !g_wnd_key_seen.load(std::memory_order_relaxed);
         if (need_char || need_key) {
@@ -949,7 +958,8 @@ void feed_imgui(ImGuiIO& io) {
                 const bool p0 = poll_edge(VK_OEM_PERIOD);
                 const bool p1 = poll_edge(VK_DECIMAL);
                 const bool p2 = poll_edge(VK_OEM_COMMA);
-                const bool p3 = poll_edge(VK_OEM_2);
+                const bool is_ru = (PRIMARYLANGID(LOWORD(GetKeyboardLayout(0))) == LANG_RUSSIAN);
+                const bool p3 = is_ru && poll_edge(VK_OEM_2);
                 if (p0 || p1 || p2 || p3) io.AddInputCharacter('.');
                 const bool m0 = poll_edge(VK_OEM_MINUS);
                 const bool m1 = poll_edge(VK_SUBTRACT);
@@ -967,7 +977,7 @@ void feed_imgui(ImGuiIO& io) {
             }
         }
     } else {
-        std::memset(g_prev_text_vks, 0, sizeof(g_prev_text_vks));
+        g_was_text_input = false;
     }
 
     io.MouseDrawCursor = (owner == CursorOwner::Software);

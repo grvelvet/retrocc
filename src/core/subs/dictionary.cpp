@@ -30,6 +30,10 @@ std::string_view stem_of_define(std::string_view def) {
     return def;
 }
 
+std::filesystem::path utf8_path(std::string_view sv) {
+    return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(sv.data()), sv.size()));
+}
+
 std::filesystem::path resolve_cues_path(const std::filesystem::path& lang_dir,
                                         std::string_view sfx_define,
                                         std::uint32_t crc,
@@ -41,10 +45,11 @@ std::filesystem::path resolve_cues_path(const std::filesystem::path& lang_dir,
     };
 
     if (!cues_col.empty() && cues_col != "-") {
-        const auto direct = lang_dir / cues_col;
+        const auto rel = utf8_path(cues_col);
+        const auto direct = lang_dir / rel;
         if (exists_file(direct)) return direct;
         if (cues_col.find_first_of("/\\") == std::string_view::npos) {
-            const auto in_cues = lang_dir / "cues" / cues_col;
+            const auto in_cues = lang_dir / "cues" / rel;
             if (exists_file(in_cues)) return in_cues;
         }
     }
@@ -60,7 +65,7 @@ std::filesystem::path resolve_cues_path(const std::filesystem::path& lang_dir,
     if (!sfx_define.empty()) {
         const std::string_view stem = stem_of_define(sfx_define);
         if (!stem.empty()) {
-            const auto by_def = cues_dir / std::format("{}.srt", stem);
+            const auto by_def = cues_dir / utf8_path(std::format("{}.srt", stem));
             if (exists_file(by_def)) return by_def;
         }
     }

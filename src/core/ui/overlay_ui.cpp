@@ -561,9 +561,9 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 if (used + row_lines <= cap) {
                     used += row_lines;
                     kept.push_back(std::move(*it));
-                } else if (kept.empty()) {
+                } else if (kept.empty() || !it->is_cc) {
                     PreparedRow trimmed = std::move(*it);
-                    const std::size_t allow = cap;
+                    const std::size_t allow = cap - used;
                     constexpr const char* kEllipsis = "\xE2\x80\xA6";
                     if (trimmed.is_cc) {
                         if (trimmed.rest_lines.size() > allow) {
@@ -576,12 +576,14 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                             trimmed.row_h = trimmed.line_h * static_cast<float>(trimmed.rest_lines.size());
                         }
                     } else if (allow == 1) {
+                        const bool had_more = !trimmed.rest_lines.empty();
                         trimmed.rest_lines.clear();
                         trimmed.rest_widths.clear();
                         trimmed.rest_is_source.clear();
                         trimmed.source_inline.clear();
+                        if (!trimmed.line1.empty()) trimmed.line1 += kEllipsis;
+                        else if (had_more) trimmed.line1 = kEllipsis;
                         if (!trimmed.line1.empty()) {
-                            trimmed.line1 += kEllipsis;
                             trimmed.line1_body_w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, trimmed.line1).x;
                         }
                         trimmed.line1_w = trimmed.label_w + trimmed.line1_body_w;
@@ -600,7 +602,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                             trimmed.row_h = trimmed.line1_h + trimmed.line_h * static_cast<float>(trimmed.rest_lines.size());
                         }
                     }
-                    used = allow;
+                    used = cap;
                     kept.push_back(std::move(trimmed));
                 }
             }

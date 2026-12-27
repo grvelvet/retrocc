@@ -61,10 +61,13 @@ MMRESULT WINAPI hk_waveOutOpen(LPHWAVEOUT phwo, UINT uDeviceID, LPCWAVEFORMATEX 
     return res;
 }
 
+constexpr std::size_t kMaxCrcBytes = 4u * 1024u * 1024u;
+constexpr std::size_t kMaxFingerprintBytes = 512u * 1024u;
+
 MMRESULT WINAPI hk_waveOutWrite(HWAVEOUT hwo, LPWAVEHDR pwh, UINT cbwh) {
     auto& s = st();
     if (EventBus* bus = s.bus.load(std::memory_order_acquire);
-        bus && hwo && pwh && pwh->lpData && pwh->dwBufferLength > 0) {
+        bus && hwo && pwh && pwh->lpData && pwh->dwBufferLength > 0 && pwh->dwBufferLength <= kMaxCrcBytes) {
         WaveFormatInfo fmt{};
         bool has_fmt = false;
         {
@@ -78,7 +81,8 @@ MMRESULT WINAPI hk_waveOutWrite(HWAVEOUT hwo, LPWAVEHDR pwh, UINT cbwh) {
             const std::span<const std::byte> pcm(
                 reinterpret_cast<const std::byte*>(pwh->lpData), pwh->dwBufferLength);
             const auto digest = PcmDigest::compute(
-                pcm, fmt.sample_rate, fmt.channels, fmt.bits_per_sample);
+                pcm, fmt.sample_rate, fmt.channels, fmt.bits_per_sample,
+                pwh->dwBufferLength <= kMaxFingerprintBytes);
             if (EventBus* cur_bus = s.bus.load(std::memory_order_acquire)) {
                 cur_bus->push(digest.to_play_event(handle_to_id(hwo), 0.0f, true, 0.0f));
             }

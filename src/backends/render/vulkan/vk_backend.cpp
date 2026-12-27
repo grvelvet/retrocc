@@ -139,12 +139,12 @@ PFN_vkVoidFunction load_vk_func(const char* name, void*) {
     return s.vk_mod ? reinterpret_cast<PFN_vkVoidFunction>(GetProcAddress(s.vk_mod, name)) : nullptr;
 }
 
-void resolve_device_funcs() {
+bool resolve_device_funcs() {
     auto& s = st();
     auto g = [&](auto& fn, const char* name) {
         PFN_vkVoidFunction p = s.hook_get_dev_proc
             ? s.hook_get_dev_proc.stdcall<PFN_vkVoidFunction>(s.device, name)
-            : s.get_device_proc(s.device, name);
+            : (s.get_device_proc ? s.get_device_proc(s.device, name) : nullptr);
         fn = reinterpret_cast<std::decay_t<decltype(fn)>>(p);
     };
     g(s.pfn_DeviceWaitIdle, "vkDeviceWaitIdle");
@@ -170,6 +170,14 @@ void resolve_device_funcs() {
     g(s.pfn_CreateSemaphore, "vkCreateSemaphore");
     g(s.pfn_DestroySemaphore, "vkDestroySemaphore");
     g(s.pfn_QueueSubmit, "vkQueueSubmit");
+    return s.pfn_DeviceWaitIdle && s.pfn_GetSwapchainImagesKHR && s.pfn_CreateImageView &&
+           s.pfn_DestroyImageView && s.pfn_CreateRenderPass && s.pfn_DestroyRenderPass &&
+           s.pfn_CreateFramebuffer && s.pfn_DestroyFramebuffer && s.pfn_CreateCommandPool &&
+           s.pfn_DestroyCommandPool && s.pfn_AllocateCommandBuffers && s.pfn_BeginCommandBuffer &&
+           s.pfn_EndCommandBuffer && s.pfn_ResetCommandBuffer && s.pfn_CmdBeginRenderPass &&
+           s.pfn_CmdEndRenderPass && s.pfn_CreateFence && s.pfn_DestroyFence &&
+           s.pfn_WaitForFences && s.pfn_ResetFences && s.pfn_CreateSemaphore &&
+           s.pfn_DestroySemaphore && s.pfn_QueueSubmit;
 }
 
 void destroy_swapchain_resources() {
@@ -177,17 +185,17 @@ void destroy_swapchain_resources() {
     if (!s.device || !s.pfn_DeviceWaitIdle) return;
     s.pfn_DeviceWaitIdle(s.device);
     for (auto& f : s.frames) {
-        if (f.fb) s.pfn_DestroyFramebuffer(s.device, f.fb, nullptr);
-        if (f.view) s.pfn_DestroyImageView(s.device, f.view, nullptr);
-        if (f.fence) s.pfn_DestroyFence(s.device, f.fence, nullptr);
-        if (f.sem) s.pfn_DestroySemaphore(s.device, f.sem, nullptr);
+        if (f.fb && s.pfn_DestroyFramebuffer) s.pfn_DestroyFramebuffer(s.device, f.fb, nullptr);
+        if (f.view && s.pfn_DestroyImageView) s.pfn_DestroyImageView(s.device, f.view, nullptr);
+        if (f.fence && s.pfn_DestroyFence) s.pfn_DestroyFence(s.device, f.fence, nullptr);
+        if (f.sem && s.pfn_DestroySemaphore) s.pfn_DestroySemaphore(s.device, f.sem, nullptr);
     }
     s.frames.clear();
-    if (s.cmd_pool) {
+    if (s.cmd_pool && s.pfn_DestroyCommandPool) {
         s.pfn_DestroyCommandPool(s.device, s.cmd_pool, nullptr);
         s.cmd_pool = VK_NULL_HANDLE;
     }
-    if (s.render_pass) {
+    if (s.render_pass && s.pfn_DestroyRenderPass) {
         s.pfn_DestroyRenderPass(s.device, s.render_pass, nullptr);
         s.render_pass = VK_NULL_HANDLE;
     }
@@ -196,9 +204,9 @@ void destroy_swapchain_resources() {
 void setup_swapchain_resources(VkSwapchainKHR sc, const VkSwapchainCreateInfoKHR* info) {
     auto& s = st();
     if (!s.device || !s.queue) return;
-    if (!s.pfn_GetSwapchainImagesKHR) resolve_device_funcs();
-    if (!s.pfn_GetSwapchainImagesKHR) {
-        s.disabled = true;
+    if (!s.pfn_QueueSubmit && !resolve_device_funcs()) {
+        log("vk: failed to resolve required Vulkan device functions");
+        s.disabled.store(true, std::memory_order_release);
         return;
     }
 
@@ -409,7 +417,7 @@ VKAPI_ATTR VkResult VKAPI_CALL hk_QueuePresentKHR(VkQueue queue, const VkPresent
         std::scoped_lock lock(s.mtx);
         const uint32_t idx = info->pImageIndices ? info->pImageIndices[0] : 0;
         if (!s.disabled.load(std::memory_order_acquire) && s.imgui_ready && idx < s.frames.size() &&
-            info->pSwapchains[0] == s.swapchain) {
+            s.pfn_QueueSubmit && info->pSwapchains[0] == s.swapchain) {
             auto& f = s.frames[idx];
             s.pfn_WaitForFences(s.device, 1, &f.fence, VK_TRUE, UINT64_MAX);
             s.pfn_ResetFences(s.device, 1, &f.fence);
@@ -539,6 +547,7 @@ VKAPI_ATTR VkResult VKAPI_CALL hk_CreateDevice(VkPhysicalDevice pd, const VkDevi
             s.render_pass = VK_NULL_HANDLE;
             s.swapchain = VK_NULL_HANDLE;
             s.pfn_GetSwapchainImagesKHR = nullptr;
+            s.pfn_QueueSubmit = nullptr;
         }
         s.phys_dev = pd;
         s.device = *out;

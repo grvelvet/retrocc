@@ -13,9 +13,7 @@ void DocManager::load(const std::filesystem::path& tsv_path) {
     if (!in) return;
 
     std::string line;
-    bool first = true;
     if (std::getline(in, line)) {
-        first = false;
         if (line.starts_with("\xEF\xBB\xBF")) line.erase(0, 3);
     } // header: doc_id \t kind \t title \t text_ru
     while (std::getline(in, line)) {

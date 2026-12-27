@@ -15,6 +15,7 @@
 
 #include "hook_utils.hpp"
 #include "retrocc/config.hpp"
+#include "retrocc/input_capture.hpp"
 #include "retrocc/log.hpp"
 #include "retrocc/util.hpp"
 
@@ -232,6 +233,12 @@ void MovieSubsSensor::poll_state() {
         opened_at = s.last_open_at;
     }
     if ((std::chrono::steady_clock::now() - opened_at) < std::chrono::milliseconds(600)) return;
+    if (input_capture::is_captured()) return;
+
+    DWORD fg_pid = 0;
+    if (HWND fg = GetForegroundWindow(); !fg || (GetWindowThreadProcessId(fg, &fg_pid), fg_pid != GetCurrentProcessId())) {
+        return;
+    }
 
     auto pressed = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (pressed(VK_ESCAPE) || pressed(VK_SPACE) || pressed(VK_RETURN) || pressed(VK_LBUTTON)) {

@@ -192,7 +192,8 @@ void render_draw_data(State& s, ImDrawData* draw_data) {
     if (!s.state_block) {
         dev->CreateStateBlock(D3DSBT_ALL, &s.state_block);
     }
-    if (s.state_block) dev->CaptureStateBlock(s.state_block);
+    if (!s.state_block) return;
+    dev->CaptureStateBlock(s.state_block);
 
     BYTE* vtx_dst = nullptr;
     BYTE* idx_dst = nullptr;

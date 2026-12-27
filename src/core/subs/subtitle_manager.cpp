@@ -153,6 +153,22 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
         if (!entry->cues_path.empty()) {
             auto cues = SrtPlayer::load_srt(entry->cues_path, &dict);
             if (!cues.empty()) {
+                const auto now = std::chrono::steady_clock::now();
+                const auto fade_end = now + std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
+                if (entry->priority <= 5 && entry->speaker != "CC") {
+                    const bool has_dialogue =
+                        std::ranges::any_of(entries_, [fade_end](const Entry& e) {
+                            return e.priority >= 7 && std::min(e.expires, e.speech_end) > fade_end;
+                        }) ||
+                        std::ranges::any_of(cue_tracks_, [fade_end](const ActiveCueTrack& tr) {
+                            return tr.priority >= 7 && (tr.started_at + tr.max_end) > fade_end;
+                        });
+                    if (has_dialogue) return;
+                }
+                const std::string line_key = entry->speaker + '\0' + text;
+                if (!passes_cooldown(line_seen_, line_key, now, line_cooldown_for(entry->speaker, entry->priority))) return;
+                if (!passes_cooldown(speaker_seen_, entry->speaker, now, speaker_cooldown_for(entry->speaker, entry->priority))) return;
+
                 std::chrono::milliseconds max_e{};
                 for (auto& c : cues) {
                     max_e = std::max(max_e, c.end);
@@ -160,11 +176,11 @@ void SubtitleManager::on_audio(const AudioEvent& ev, const Dictionary& dict) {
                         if (ln.speaker.empty() && !entry->speaker.empty()) ln.speaker = entry->speaker;
                     }
                 }
-                const auto now = std::chrono::steady_clock::now();
-                const auto fade_end = now + std::chrono::milliseconds(static_cast<int>(kFadeOutMs));
-                if (effective->source_id != 0) {
-                    for (auto& e : entries_) {
-                        if (e.source_id == effective->source_id) e.expires = std::min(e.expires, fade_end);
+                for (auto& e : entries_) {
+                    const bool same_source = (effective->source_id != 0 && e.source_id == effective->source_id);
+                    const bool dialogue_preempts_bark = (entry->priority >= 7 && e.speaker != "CC" && e.priority <= 5);
+                    if (same_source || dialogue_preempts_bark) {
+                        e.expires = std::min(e.expires, fade_end);
                     }
                 }
                 std::erase_if(cue_tracks_, [&](const ActiveCueTrack& tr) {
@@ -235,15 +251,26 @@ void SubtitleManager::push_line(std::string speaker, std::string text, int prior
     // Keep scripted/story dialogue (priority >= 7) uncluttered by background barks (priority <= 5, except CC),
     // but stop blocking once real speech ends (do not block quick replies during the tail_ms hold window).
     if (priority <= 5 && speaker != "CC") {
-        const auto blocker = std::ranges::find_if(entries_, [fade_end](const Entry& e) {
-            return e.priority >= 7 && std::min(e.expires, e.speech_end) > fade_end;
-        });
-        if (blocker != entries_.end()) {
+        int blocker_prio = -1;
+        std::chrono::steady_clock::time_point blocker_end{};
+        if (const auto blocker = std::ranges::find_if(entries_, [fade_end](const Entry& e) {
+                return e.priority >= 7 && std::min(e.expires, e.speech_end) > fade_end;
+            });
+            blocker != entries_.end()) {
+            blocker_prio = blocker->priority;
+            blocker_end = std::min(blocker->expires, blocker->speech_end);
+        } else if (const auto cue_b = std::ranges::find_if(cue_tracks_, [fade_end](const ActiveCueTrack& tr) {
+                       return tr.priority >= 7 && (tr.started_at + tr.max_end) > fade_end;
+                   });
+                   cue_b != cue_tracks_.end()) {
+            blocker_prio = cue_b->priority;
+            blocker_end = cue_b->started_at + cue_b->max_end;
+        }
+        if (blocker_prio >= 0) {
             if (cfg.log_unmatched_crc) {
-                const auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::min(blocker->expires, blocker->speech_end) - now).count();
+                const auto rem_ms = std::chrono::duration_cast<std::chrono::milliseconds>(blocker_end - now).count();
                 log("sub: dropped (focus) spk={} prio={} blocked_by=prio={} rem={}ms text={}",
-                    speaker, priority, blocker->priority, rem_ms, text);
+                    speaker, priority, blocker_prio, rem_ms, text);
             }
             return;
         }

@@ -38,6 +38,7 @@ constexpr std::size_t kIdxStop = 20;
 constexpr std::size_t kIdxSubmitSourceBuffer = 21;
 constexpr std::size_t kIdxFlushSourceBuffers = 22;
 constexpr UINT32 kXAudio2EndOfStream = 0x0040;
+constexpr std::size_t kMaxCrcBytes = 4u * 1024u * 1024u;
 constexpr std::size_t kMaxFingerprintBytes = 512 * 1024;
 
 struct WaveFmt {
@@ -103,7 +104,8 @@ HRESULT WINAPI hk_FlushSourceBuffers(void* voice) {
 
 HRESULT WINAPI hk_SubmitSourceBuffer(void* voice, const XAudio2Buffer* buf, const void* wma) {
     auto& s = st();
-    if (s.bus.load(std::memory_order_acquire) != nullptr && buf != nullptr && buf->pAudioData != nullptr && buf->AudioBytes > 0) {
+    if (s.bus.load(std::memory_order_acquire) != nullptr && buf != nullptr && buf->pAudioData != nullptr &&
+        buf->AudioBytes > 0 && buf->AudioBytes <= kMaxCrcBytes) {
         const auto bytes = std::span(reinterpret_cast<const std::byte*>(buf->pAudioData),
                                      static_cast<std::size_t>(buf->AudioBytes));
         const std::uint32_t crc = crc32(bytes);
