@@ -320,3 +320,260 @@ def cmd_align(args: argparse.Namespace) -> int:
                 f"{len(aligned)} cues (snapped={snapped}, media={'yes' if media_file else 'no'})"
             )
     return 0
+
+
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[,;—–:])\s+")
+
+
+def split_text_into_chunks(text: str, max_chars: int = 90) -> list[str]:
+    """Split a long monologue into readable screen-sized subtitle chunks."""
+    clean = re.sub(r"\s+", " ", text).strip()
+    if not clean:
+        return []
+    if len(clean) <= max_chars:
+        return [clean]
+
+    raw_parts = [p.strip() for p in _SENT_SPLIT_RE.split(clean) if p.strip()]
+    parts: list[str] = []
+    for p in raw_parts:
+        if len(p) <= max_chars:
+            parts.append(p)
+        else:
+            clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(p) if c.strip()]
+            buf = ""
+            for c in clauses:
+                cand = f"{buf} {c}".strip() if buf else c
+                if len(cand) <= max_chars:
+                    buf = cand
+                else:
+                    if buf:
+                        parts.append(buf)
+                    if len(c) <= max_chars:
+                        buf = c
+                    else:
+                        words = c.split()
+                        wbuf = ""
+                        for w in words:
+                            wcand = f"{wbuf} {w}".strip() if wbuf else w
+                            if len(wcand) <= max_chars or not wbuf:
+                                wbuf = wcand
+                            else:
+                                parts.append(wbuf)
+                                wbuf = w
+                        buf = wbuf
+            if buf:
+                parts.append(buf)
+
+    merged: list[str] = []
+    for p in parts:
+        if merged and len(merged[-1]) < 20 and len(merged[-1]) + 1 + len(p) <= max_chars:
+            merged[-1] = f"{merged[-1]} {p}"
+        else:
+            merged.append(p)
+    return merged
+
+
+def align_chunks_to_audio(
+    chunks: list[str],
+    dur_ms: int,
+    segments: list[tuple[int, int]],
+    speaker: str = "",
+    gap_ms: int = 60,
+) -> list[Cue]:
+    """Align text chunks to real VAD speech segments (or active span proportional fallback)."""
+    if not chunks or dur_ms <= 0:
+        return []
+    n = len(chunks)
+    prefix = f"{speaker}: " if speaker and speaker.upper() != "CC" else ""
+
+    if segments and len(segments) >= n:
+        total_w = sum(max(1, len(c)) for c in chunks)
+        cum = 0
+        cues: list[Cue] = []
+        seg_start = 0
+        for i, chunk in enumerate(chunks):
+            cum += max(1, len(chunk))
+            if i == n - 1:
+                seg_end = len(segments)
+            else:
+                target_idx = int(round(cum / total_w * len(segments)))
+                min_end = seg_start + 1
+                max_end = len(segments) - (n - 1 - i)
+                seg_end = max(min_end, min(max_end, target_idx))
+            s_ms = segments[seg_start][0]
+            e_ms = min(dur_ms, segments[seg_end - 1][1])
+            if cues and s_ms < cues[-1].end_ms + gap_ms:
+                s_ms = min(dur_ms - 100, cues[-1].end_ms + gap_ms)
+            if e_ms <= s_ms:
+                e_ms = min(dur_ms, s_ms + 500)
+            cues.append(Cue(s_ms, e_ms, [f"{prefix}{chunk}"]))
+            seg_start = seg_end
+        return cues
+
+    span_start = segments[0][0] if segments else 0
+    span_end = min(dur_ms, segments[-1][1]) if segments else dur_ms
+    if span_end - span_start < n * 250:
+        span_start, span_end = 0, dur_ms
+
+    total_span = max(n * 250, span_end - span_start - gap_ms * (n - 1))
+    total_w = sum(max(1, len(c)) for c in chunks)
+    cursor = span_start
+    cues = []
+    for i, chunk in enumerate(chunks):
+        share = max(200, int(round(total_span * (max(1, len(chunk)) / total_w))))
+        end_ms = span_end if i == n - 1 else min(span_end, cursor + share)
+        if end_ms <= cursor:
+            end_ms = min(dur_ms, cursor + 300)
+        cues.append(Cue(cursor, end_ms, [f"{prefix}{chunk}"]))
+        cursor = min(dur_ms, end_ms + gap_ms)
+    return cues
+
+
+def _cue_filename_for_row(crc: str, sfx: str) -> str:
+    crc_l = crc.strip().lower()
+    if len(crc_l) == 8 and crc_l != "00000000" and all(c in "0123456789abcdef" for c in crc_l):
+        return f"0x{crc_l}.srt"
+    return f"{pathlib.Path(sfx).stem}.srt"
+
+
+def cmd_cues(args: argparse.Namespace) -> int:
+    """Auto-generate sidecar cues/*.srt for long clips using real audio VAD or WhisperX JSON."""
+    import io
+    import json
+    import zipfile
+    from .audio_fp import decode_audio_bytes
+
+    lang_dir = pathlib.Path(args.lang_dir)
+    audio_src = pathlib.Path(args.audio_src)
+    tsv_path = lang_dir / "subtitles.tsv"
+    if not tsv_path.is_file():
+        print(f"ERROR: {tsv_path} not found")
+        return 1
+    if not audio_src.exists():
+        print(f"ERROR: audio source not found: {audio_src}")
+        return 1
+
+    ts_map: dict[str, list[tuple[int, int]]] = {}
+    ts_arg = getattr(args, "timestamps", None)
+    if ts_arg:
+        ts_path = pathlib.Path(ts_arg)
+        if not ts_path.is_file():
+            print(f"ERROR: timestamps JSON not found: {ts_path}")
+            return 1
+        raw_ts = json.loads(ts_path.read_text(encoding="utf-8"))
+        for k, val in raw_ts.items():
+            segs = val.get("segments", []) if isinstance(val, dict) else val
+            parsed = [
+                (int(round(float(s["start"]) * 1000.0)), int(round(float(s["end"]) * 1000.0)))
+                for s in segs
+                if isinstance(s, dict) and "start" in s and "end" in s and float(s["end"]) > float(s["start"])
+            ]
+            if parsed:
+                ts_map[k.replace("\\", "/").lower()] = parsed
+
+    cues_dir = lang_dir / "cues"
+    cues_dir.mkdir(parents=True, exist_ok=True)
+
+    lines = tsv_path.read_text(encoding="utf-8-sig").splitlines()
+
+    is_zip = audio_src.is_file() and zipfile.is_zipfile(audio_src)
+    zip_index: dict[str, str] = {}
+    dir_index: dict[str, pathlib.Path] = {}
+    zf_ctx = zipfile.ZipFile(audio_src, "r") if is_zip else None
+    try:
+        if zf_ctx is not None:
+            for name in zf_ctx.namelist():
+                if name.endswith("/"):
+                    continue
+                norm = name.replace("\\", "/").lower()
+                zip_index[norm] = name
+                zip_index.setdefault(pathlib.Path(norm).name, name)
+        else:
+            for p in audio_src.rglob("*"):
+                if p.is_file():
+                    norm = p.relative_to(audio_src).as_posix().lower()
+                    dir_index[norm] = p
+                    dir_index.setdefault(p.name.lower(), p)
+
+        created = 0
+        skipped = 0
+        missing_audio = 0
+
+        for raw in lines[1:]:
+            if not raw.strip():
+                continue
+            cols = raw.split("\t")
+            if len(cols) < 8:
+                continue
+            crc = cols[0].strip()
+            sfx = cols[2].strip()
+            speaker = cols[3].strip()
+            if speaker.upper() == "CC":
+                continue
+            try:
+                dur = float(cols[4])
+            except ValueError:
+                continue
+            if dur < args.min_dur:
+                continue
+
+            out_srt = cues_dir / _cue_filename_for_row(crc, sfx)
+            if out_srt.exists() and not args.overwrite:
+                skipped += 1
+                continue
+
+            text = cols[7].strip() or cols[6].strip()
+            chunks = split_text_into_chunks(text, max_chars=args.max_chars)
+            if len(chunks) <= 1:
+                skipped += 1
+                continue
+
+            key = sfx.replace("\\", "/").lower()
+            dur_ms = int(round(dur * 1000.0))
+            segments: list[tuple[int, int]] = ts_map.get(key, [])
+            if not segments:
+                name_key = pathlib.Path(key).name
+                raw_bytes: bytes | None = None
+                ext = pathlib.Path(key).suffix.lower() or ".wav"
+                if zf_ctx is not None:
+                    entry = zip_index.get(key) or zip_index.get(name_key)
+                    if entry:
+                        raw_bytes = zf_ctx.read(entry)
+                else:
+                    fp = dir_index.get(key) or dir_index.get(name_key)
+                    if fp:
+                        raw_bytes = fp.read_bytes()
+
+                if raw_bytes:
+                    decoded = decode_audio_bytes(raw_bytes, ext)
+                    if decoded is not None:
+                        pcm, sr, ch, bps = decoded
+                        if bps == 16 and sr > 0:
+                            buf = io.BytesIO()
+                            with wave.open(buf, "wb") as wf:
+                                wf.setnchannels(ch)
+                                wf.setsampwidth(2)
+                                wf.setframerate(sr)
+                                wf.writeframes(pcm)
+                            buf.seek(0)
+                            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+                                tf.write(buf.read())
+                                tmp_wav = pathlib.Path(tf.name)
+                            try:
+                                segments = detect_speech_segments(tmp_wav)
+                            finally:
+                                tmp_wav.unlink(missing_ok=True)
+                else:
+                    missing_audio += 1
+
+            cues = align_chunks_to_audio(chunks, dur_ms, segments, speaker=speaker, gap_ms=args.gap_ms)
+            if cues:
+                save_srt(out_srt, cues)
+                created += 1
+    finally:
+        if zf_ctx is not None:
+            zf_ctx.close()
+
+    print(f"Auto-cues done -> {cues_dir}: created={created}, skipped={skipped}, missing_audio={missing_audio}")
+    return 0

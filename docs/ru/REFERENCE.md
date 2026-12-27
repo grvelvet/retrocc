@@ -28,6 +28,7 @@
     ├── speakers.tsv       # Имена и цвета говорящих
     ├── ui.tsv             # Локализация HUD-уведомлений (опционально)
     ├── docs.tsv           # Карточки документов/записок (опционально)
+    ├── cues/*.srt         # Опциональные sidecar .srt для длинных многорепличных аудио
     └── movies/*.srt       # Субтитры видеороликов (поддерживаются movies/<subdir>/<name>.srt)
 ```
 
@@ -39,11 +40,12 @@
 
 > **Правило первой строки:** `subtitles.tsv`, `fingerprints.tsv`, `ui.tsv` и `docs.tsv` **всегда пропускают 1-ю строку** как заголовок. `speakers.tsv` пропускает пустые строки, `#`-комментарии и `speaker_id\t`. Все TSV-парсеры читают **по одной строке** — литеральные `\n` внутри ячеек не преобразуются в перенос, длинный текст переносится автоматически по ширине баннера. Используйте UTF-8 и настоящие `Tab`.
 
-- **`subtitles.tsv` (8–9 столбцов через Tab):**
-  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint]`
+- **`subtitles.tsv` (8–10 столбцов через Tab):**
+  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint [\t cues_file]]`
   - `crc32_u8`: 8 hex-символов (IEEE CRC-32 декодированного PCM), либо `-`/`0` при поиске по `sfx_id`/`sfx_define`.
   - `text_en`: оригинал/фоллбэк; `text_ru`: **целевой перевод** для любой активной папки `lang/<код>/` (несмотря на историческое имя столбца).
   - `fingerprint`: опциональные 16 hex-символов (64-битный Goertzel-отпечаток, расстояние Хэмминга `<= 8` бит).
+  - `cues_file`: опциональный путь к sidecar-`.srt` (относительно `lang/<lang>/` или `lang/<lang>/cues/`). Если не указан, `Dictionary::load()` автоматически ищет `cues/<sfx_define_stem>.srt`, затем `cues/0x<crc32>.srt` / `cues/<crc32>.srt`. Реплики идут последовательно в игровом режиме (пустой спикер наследует спикера строки TSV; битый/пустой `.srt` откатывается к `text_ru`/`text_en`).
 - **`fingerprints.tsv` (опционально, 2 столбца):** `key_crc_or_define \t hex64_fp`
 - **`speakers.tsv` (опционально, 3 столбца):** `speaker_id \t display_label \t #RRGGBB`
 - **`ui.tsv` (опционально, 2 столбца):** `key \t localized_text`

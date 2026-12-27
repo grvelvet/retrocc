@@ -192,6 +192,7 @@ Inspect `<game_dir>/retrocc.log`:
 2. **Clean queue:** non-verbal grunts/coughs, player footsteps, weapon swings, and `*lp` ambient loops are excluded or moved to low-priority `CC`.
 3. **Clarity:** `[CC]` cues use concise 2–3 word actions (`[Door creaks]`), off-screen speakers map to `speakers.tsv`, and lines fit cleanly without overlapping HUD elements.
 4. **Timings & priorities:** story/bosses `8–10`, NPCs `5–7`, announcer/ambient `3–4`, enemy barks `2`, `[CC]` `1` (long SFX capped around `2.5–3.0 s`), `max_distance` tuned, `.srt` synced, and `Alt+Tab` / resolution changes verified.
+5. **Typography (`Fonts:` in `dict_tool.py probe`):** check if the game ships vector `.ttf`/`.otf` fonts with the required script coverage (`Latin` / `Latin-Ext` / `Cyrillic`). If usable (and redistribution license allows), place the file in `retrocc/fonts/` and set `custom_font` in `profile.ini`; for bitmap fonts (`.fnt`/`.fon`) or restricted fonts, pick a visually similar free TTF or keep the neutral engine default (`Segoe UI` / `Arial`).
 
 ---
 

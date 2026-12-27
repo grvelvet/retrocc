@@ -18,6 +18,7 @@ import argparse
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import struct
@@ -40,8 +41,8 @@ if str(TOOLS_DIR) not in sys.path:
 from lib.audio_fp import cmd_fingerprint, compute_audio_fingerprint, decode_audio_bytes  # noqa: E402
 from lib.packager import cmd_package  # noqa: E402
 from lib.pe_probe import cmd_probe, is_zip_archive  # noqa: E402
-from lib.srt_align import cmd_align  # noqa: E402
-from lib.tsv_validate import validate as validate_subtitles  # noqa: E402
+from lib.srt_align import cmd_align, cmd_cues  # noqa: E402
+from lib.tsv_validate import fix_dialogue_priorities, sync_cues_to_tsv, validate as validate_subtitles  # noqa: E402
 from lib.tui import run_tui  # noqa: E402
 
 AUDIO_EXTS = {".wav", ".ogg", ".mp3", ".flac", ".wma", ".aiff", ".voc"}
@@ -88,8 +89,29 @@ def add_nvidia_dll_dirs() -> None:
                 os.environ["PATH"] = str(p) + os.pathsep + os.environ.get("PATH", "")
 
 
+_STRETCH_RE = re.compile(r"([A-Za-zА-Яа-яЁё])\1{3,}")
+_WORD_LOOP_RE = re.compile(r"\b(\w+)(\s+\1\b){3,}", re.IGNORECASE)
+
+
 def clean_text_cell(text: str) -> str:
-    return " ".join(text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split())
+    s = " ".join(text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split())
+    s = _STRETCH_RE.sub(r"\1\1\1", s)
+    s = _WORD_LOOP_RE.sub(lambda m: " ".join([m.group(1)] * 3), s)
+    return s
+
+
+def load_glossary_terms(path: Path) -> list[str]:
+    terms: list[str] = []
+    seen: set[str] = set()
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#") or s.lower().startswith("source\t") or s.lower().startswith("en\t"):
+            continue
+        term = s.split("\t")[0].strip()
+        if term and term.lower() not in seen:
+            seen.add(term.lower())
+            terms.append(term)
+    return terms
 
 
 def is_placeholder(val: str) -> bool:
@@ -344,13 +366,18 @@ def load_whisper(model_name: str, device_pref: str, batch_size: int = 1):
     raise ToolError(f"Failed to load Whisper model '{model_name}': {last_err}")
 
 
+def natural_sort_key(text: str) -> list[int | str]:
+    """Sort key that orders embedded numbers numerically (A_2 before A_10)."""
+    return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", text)]
+
+
 def iter_audio_sources(src: Path):
     if not src.exists():
         raise ToolError(f"Audio source does not exist: {src}")
     if is_zip_archive(src):
         try:
             with zipfile.ZipFile(src, "r") as zf:
-                for info in sorted(zf.infolist(), key=lambda i: i.filename.lower()):
+                for info in sorted(zf.infolist(), key=lambda i: natural_sort_key(i.filename)):
                     if info.is_dir():
                         continue
                     ext = Path(info.filename).suffix.lower()
@@ -363,7 +390,7 @@ def iter_audio_sources(src: Path):
     if src.is_dir():
         files = sorted(
             (p for p in src.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTS),
-            key=lambda p: p.as_posix().lower(),
+            key=lambda p: natural_sort_key(p.relative_to(src).as_posix()),
         )
         for p in files:
             rel = p.relative_to(src).as_posix()
@@ -512,6 +539,16 @@ def cmd_build(args: argparse.Namespace, on_progress: Callable[[int, int, int, in
 
     sub_path = out / "subtitles.tsv"
     spk_path = out / "speakers.tsv"
+    glossary_arg = getattr(args, "glossary", None)
+    if glossary_arg:
+        gp = Path(glossary_arg)
+        if gp.is_file():
+            terms = load_glossary_terms(gp)
+            if terms:
+                existing_p = (args.prompt or "").strip()
+                add_terms = ", ".join(t for t in terms if t.lower() not in existing_p.lower())
+                if add_terms:
+                    args.prompt = f"{existing_p}, {add_terms}".strip(", ") if existing_p else add_terms
     existing = load_existing_subtitles(sub_path)
     retranscribe = getattr(args, "retranscribe", False)
     done_sfx: set[str] = set()
@@ -660,7 +697,21 @@ def cmd_check(args: argparse.Namespace) -> int:
             fixed = [line.rstrip(" ") for line in text.splitlines() if line.strip()]
             p.write_text("\n".join(fixed) + "\n", encoding="utf-8")
             print(f"[fixed] {p}")
-    return validate_subtitles(sub_path, spk_path if spk_path.exists() else None)
+    if getattr(args, "fix_priorities", False):
+        bumped = fix_dialogue_priorities(sub_path)
+        print(f"[fixed] {sub_path}: bumped {bumped} dialogue priority(s) to 7")
+    if getattr(args, "sync_cues", False):
+        synced = sync_cues_to_tsv(sub_path, spk_path if spk_path.exists() else None)
+        print(f"[fixed] {sub_path}: synced {synced} row(s) from cues/*.srt")
+    glossary_path = Path(args.glossary) if getattr(args, "glossary", None) else None
+    return validate_subtitles(
+        sub_path,
+        spk_path if spk_path.exists() else None,
+        glossary_path=glossary_path,
+        max_cps=getattr(args, "max_cps", 22.0),
+        long_sec=getattr(args, "long_sec", 10.0),
+        strict_qa=bool(getattr(args, "strict_qa", False)),
+    )
 
 
 def resolve_asr_options(args: argparse.Namespace) -> None:
@@ -711,6 +762,7 @@ def main() -> int:
     adv.add_argument("--device", default="auto", choices=("auto", "cuda", "cpu"), help="Whisper compute device")
     adv.add_argument("--batch-size", type=int, default=1, help="Whisper batch size (>1 uses BatchedInferencePipeline)")
     adv.add_argument("--prompt", default="", help="Optional Whisper initial_prompt (character names, terms)")
+    adv.add_argument("--glossary", type=Path, default=None, help="Optional glossary.tsv to append terms into initial_prompt")
     adv.add_argument("--min-speech-sec", type=float, default=0.45, help="Clips shorter than this become [SFX]")
     adv.add_argument("--retranscribe", action="store_true", help="Re-run ASR even for entries already in subtitles.tsv")
 
@@ -723,7 +775,22 @@ def main() -> int:
     p_chk = sub.add_parser("check", help="Validate (and optionally --fix) TSV files in <dir> or a subtitles.tsv file")
     p_chk.add_argument("dir", help="Language directory or path to subtitles.tsv")
     p_chk.add_argument("--speakers", type=Path, default=None, help="Optional speakers.tsv to validate speaker IDs")
+    p_chk.add_argument("--glossary", type=Path, default=None, help="Optional 2-col TSV glossary (en_term<TAB>expected_ru)")
+    p_chk.add_argument("--max-cps", type=float, default=22.0, help="Warn if reading speed exceeds CPS (0 disables, default: 22)")
+    p_chk.add_argument("--long-sec", type=float, default=10.0, help="Warn if clip >= N sec has no cues/*.srt (default: 10)")
+    p_chk.add_argument("--strict-qa", action="store_true", help="Exit non-zero on QA warnings as well as errors")
+    p_chk.add_argument("--fix-priorities", action="store_true", help="Bump priority 3..5 -> 7 inside dialogue groups with priority >= 7")
+    p_chk.add_argument("--sync-cues", action="store_true", help="Update text_ru in subtitles.tsv from sidecar cues/*.srt")
     p_chk.add_argument("--fix", action="store_true", help="Strip BOM, normalize LF, drop blank lines, trim trailing spaces")
+
+    p_cues = sub.add_parser("cues", help="Auto-generate sidecar cues/*.srt for long clips using real audio VAD or WhisperX JSON")
+    p_cues.add_argument("audio_src", help="Folder with audio files or .zip/.pak/.crf/.pk3 archive")
+    p_cues.add_argument("lang_dir", help="Target lang/<lang> directory containing subtitles.tsv")
+    p_cues.add_argument("--min-dur", type=float, default=10.0, help="Minimum clip duration in seconds (default: 10)")
+    p_cues.add_argument("--max-chars", type=int, default=90, help="Target max characters per cue chunk (default: 90)")
+    p_cues.add_argument("--gap-ms", type=int, default=60, help="Minimum gap between cues in ms (default: 60)")
+    p_cues.add_argument("--timestamps", type=Path, default=None, help="Optional WhisperX JSON with real [start,end,text] segments")
+    p_cues.add_argument("--overwrite", action="store_true", help="Overwrite existing cues/*.srt files")
 
     p_probe = sub.add_parser("probe", help="Inspect game .exe/.dll imports, render/audio APIs, archives")
     p_probe.add_argument("target", help="Path to game .exe or game directory")
@@ -784,6 +851,8 @@ def main() -> int:
             return cmd_probe(args)
         if args.cmd == "align":
             return cmd_align(args)
+        if args.cmd == "cues":
+            return cmd_cues(args)
         if args.cmd == "fingerprint":
             return cmd_fingerprint(args)
         if args.cmd == "package":

@@ -48,6 +48,15 @@ class TestDictToolHelpers(unittest.TestCase):
         self.assertFalse(dict_tool.is_hallucination("Watch your step."))
         self.assertFalse(dict_tool.is_hallucination("Смотри под ноги."))
 
+    def test_natural_sort_key(self) -> None:
+        names = ["A_1.wav", "A_10.wav", "A_2.wav", "A_11.wav"]
+        self.assertEqual(sorted(names, key=dict_tool.natural_sort_key), ["A_1.wav", "A_2.wav", "A_10.wav", "A_11.wav"])
+
+    def test_clean_text_cell_clamps_screams_and_loops(self) -> None:
+        self.assertEqual(dict_tool.clean_text_cell("NOOOOOOO!"), "NOOO!")
+        self.assertEqual(dict_tool.clean_text_cell("heh heh heh heh heh heh"), "heh heh heh")
+        self.assertEqual(dict_tool.clean_text_cell("Keep   moving."), "Keep moving.")
+
 
 class TestAudioFp(unittest.TestCase):
     def test_silence_returns_zero(self) -> None:
@@ -89,6 +98,79 @@ class TestTsvValidate(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(tsv_validate.validate(bad, spk), 1)
 
+    def test_qa_warnings_and_strict_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            spk = d / "speakers.tsv"
+            spk.write_text("speaker_id\tdisplay_label\tcolor_hex\nMerc\tMerc\t#F2EDE4\n", encoding="utf-8")
+            glossary = d / "glossary.tsv"
+            glossary.write_text("source\ttarget\ntrigens\tтрайген\n", encoding="utf-8")
+            tsv = d / "subtitles.tsv"
+            tsv.write_text(
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\n"
+                "1234abcd\t0\tgrp_A_1.wav\tMerc\t12.00\t4\tWatch out for trigens!\tТы видишь тритонов?\t0123456789abcdef\n"
+                "2234abcd\t0\tgrp_A_2.wav\tMerc\t1.00\t4\tWhat?\tВы уверены, что это правда?\t0123456789abcdef\n"
+                "3234abcd\t0\tgrp_A_3.wav\tMerc\t1.00\t4\tHi\t[TODO:grp_A_3]\t0123456789abcdef\n",
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(tsv_validate.validate(tsv, spk, glossary_path=glossary, strict_qa=False), 0)
+            out = buf.getvalue()
+            self.assertIn("long clip", out)
+            self.assertIn("glossary mismatch", out)
+            self.assertIn("high reading speed", out)
+            self.assertIn("placeholder", out)
+            self.assertIn("mixed informal/formal", out)
+
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(tsv_validate.validate(tsv, spk, glossary_path=glossary, strict_qa=True), 1)
+
+            (d / "cues").mkdir()
+            (d / "cues" / "grp_A_1.srt").write_text("1\n00:00:00,000 --> 00:00:11,500\nLine\n", encoding="utf-8")
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                tsv_validate.validate(tsv, spk, glossary_path=glossary)
+            self.assertNotIn("long clip", buf2.getvalue())
+
+            # Detect cues/*.srt ending past audio duration and dialogue focus priority risk
+            tsv2 = d / "focus_and_cue.tsv"
+            tsv2.write_text(
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\n"
+                "1234abcd\t0\tdlg_A_1.wav\tMerc\t5.00\t8\tOrder!\tПриказ!\t0123456789abcdef\n"
+                "2234abcd\t0\tdlg_A_2.wav\tMerc\t1.00\t4\tYes, sir.\tДа, сэр.\t0123456789abcdef\n",
+                encoding="utf-8",
+            )
+            (d / "cues" / "dlg_A_1.srt").write_text("1\n00:00:00,000 --> 00:00:07,500\nJack: Приказ! — Doyle: Понял.\n", encoding="utf-8")
+            buf3 = io.StringIO()
+            with redirect_stdout(buf3):
+                tsv_validate.validate(tsv2, spk)
+            out3 = buf3.getvalue()
+            self.assertIn("ends at 7.50s", out3)
+            self.assertIn("may be blocked by dialogue focus", out3)
+            self.assertIn("inline speaker switch", out3)
+
+            self.assertEqual(tsv_validate.fix_dialogue_priorities(tsv2), 1)
+            buf4 = io.StringIO()
+            with redirect_stdout(buf4):
+                tsv_validate.validate(tsv2, spk)
+            self.assertNotIn("may be blocked by dialogue focus", buf4.getvalue())
+            self.assertIn("text_ru differs from cues", out3)
+
+            # 0x<crc32>.srt must take precedence over legacy <stem>.srt and sync cleanly into text_ru
+            (d / "cues" / "0x1234abcd.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:04,500\nMerc: Новый текст.\n", encoding="utf-8"
+            )
+            self.assertEqual(tsv_validate.sync_cues_to_tsv(tsv2, spk), 1)
+            buf5 = io.StringIO()
+            with redirect_stdout(buf5):
+                tsv_validate.validate(tsv2, spk)
+            out5 = buf5.getvalue()
+            self.assertNotIn("text_ru differs from cues", out5)
+            self.assertNotIn("inline speaker switch", out5)
+            self.assertIn("Новый текст.", tsv2.read_text(encoding="utf-8"))
+            self.assertIn("Long clips (>= 10.0s): 1 / 3 (33.3%), with cues: 1", buf2.getvalue())
+
 
 class TestSrtAlign(unittest.TestCase):
     def test_offset_and_overlap_removal(self) -> None:
@@ -104,6 +186,24 @@ class TestSrtAlign(unittest.TestCase):
         self.assertEqual(aligned[0].start_ms, 500)
         self.assertEqual(aligned[1].start_ms, 2500)
         self.assertLessEqual(aligned[0].end_ms, aligned[1].start_ms - 60)
+
+    def test_split_and_align_chunks_for_auto_cues(self) -> None:
+        text = "First sentence is here. Second sentence is longer and provides more context. Third one ends it."
+        chunks = srt_align.split_text_into_chunks(text, max_chars=55)
+        self.assertGreaterEqual(len(chunks), 2)
+        cues = srt_align.align_chunks_to_audio(
+            chunks, dur_ms=12000, segments=[(200, 3500), (4000, 8200), (8600, 11800)], speaker="Doyle",
+        )
+        self.assertEqual(len(cues), len(chunks))
+        self.assertTrue(cues[0].lines[0].startswith("Doyle: "))
+        for i in range(len(cues) - 1):
+            self.assertLess(cues[i].end_ms, cues[i + 1].start_ms)
+
+    def test_cue_filename_prefers_crc(self) -> None:
+        self.assertEqual(srt_align._cue_filename_for_row("696a4c7d", "lab/scene_A_1.wav"), "0x696a4c7d.srt")
+        self.assertEqual(srt_align._cue_filename_for_row("1234abcd", "arch/unique_1.wav"), "0x1234abcd.srt")
+        self.assertEqual(srt_align._cue_filename_for_row("00000000", "arch/unique_1.wav"), "unique_1.srt")
+        self.assertEqual(srt_align._cue_filename_for_row("-", "arch/unique_1.wav"), "unique_1.srt")
 
 
 class TestPackager(unittest.TestCase):
@@ -189,6 +289,35 @@ class TestPeProbe(unittest.TestCase):
             with redirect_stdout(buf2):
                 pe_probe.cmd_probe(argparse.Namespace(target=str(game)))
             self.assertIn(".asi(1)", buf2.getvalue())
+
+    def test_font_discovery_and_ttf_cmap(self) -> None:
+        src_exe = ROOT / "build_x64" / "retrocc_core_tests.exe"
+        if not src_exe.exists():
+            self.skipTest("build_x64/retrocc_core_tests.exe not built")
+        # Minimal TTF with a format-4 Unicode cmap covering Latin (0x0041..0x007A) and Cyrillic (0x0410..0x044F).
+        end_counts = struct.pack(">HHH", 0x007A, 0x044F, 0xFFFF)
+        start_counts = struct.pack(">HHH", 0x0041, 0x0410, 0xFFFF)
+        subtable = struct.pack(">HHHHHHH", 4, 16 + len(end_counts) + len(start_counts), 0, 6, 4, 1, 2) + end_counts + b"\x00\x00" + start_counts
+        cmap = struct.pack(">HH", 0, 1) + struct.pack(">HHI", 3, 1, 12) + subtable
+        ttf = struct.pack(">IHHHH", 0x00010000, 1, 16, 0, 0) + b"cmap" + struct.pack(">III", 0, 28, len(cmap)) + cmap
+
+        with tempfile.TemporaryDirectory() as td:
+            game = Path(td)
+            (game / "game.exe").write_bytes(src_exe.read_bytes())
+            (game / "fonts").mkdir()
+            (game / "fonts" / "game.ttf").write_bytes(ttf)
+            (game / "fonts" / "ui.fnt").write_bytes(b"BMF")
+            # Fonts inside retrocc/ should be skipped.
+            (game / "retrocc" / "fonts").mkdir(parents=True)
+            (game / "retrocc" / "fonts" / "mine.ttf").write_bytes(ttf)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = pe_probe.cmd_probe(argparse.Namespace(target=str(game)))
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("fonts/game.ttf [Latin/Cyrillic]", out)
+            self.assertNotIn("mine.ttf", out)
+            self.assertIn("bitmap: .fnt(1)", out)
 
 
 class TestCheckIsolation(unittest.TestCase):

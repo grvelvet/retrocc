@@ -62,11 +62,13 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 | | `--device <dev>` | Устройство Whisper: `auto` (CUDA `float16` → `int8_float16` → CPU `int8`), `cuda` или `cpu`. |
 | | `--batch-size <n>` | Размер батча Whisper (`> 1` включает `BatchedInferencePipeline`; по умолчанию `1`). |
 | | `--prompt <text>` | Опциональный `initial_prompt` (имена персонажей, термины лора) для Whisper или HTTP ASR. |
+| | `--glossary <tsv>` | Опциональный 2-колоночный `glossary.tsv` — автоматически дописывает термины в `initial_prompt`. |
 | | `--min-speech-sec <f>` | Клипы короче этого порога (в секундах) помечаются как `CC` / `[SFX]` (по умолчанию `0.45`). |
 | | `--retranscribe` | Перераспознать даже те строки, у которых уже есть не-плейсхолдерный текст в `subtitles.tsv`. |
 | `align` | `<srt_or_dir> [...]` | Сдвиг, нормализация (CPS / `subtitles.tsv`) и VAD-привязка `.srt` (см. [раздел 4](#4-выравнивание-srt-роликов-dict_toolpy-align)). |
 | `fingerprint` | `<src> [--out <tsv>]` | Расчёт 64-битных Goertzel-отпечатков аудио (см. [раздел 5](#5-64-битные-аудио-отпечатки-dict_toolpy-fingerprint)). |
-| `check` | `<dir_or_tsv> [--speakers <tsv>] [--fix]` | Проверка `subtitles.tsv` и `speakers.tsv`; `--fix` чистит BOM, CRLF, пустые строки и хвостовые пробелы (см. [раздел 6](#6-валидация-словарей-dict_toolpy-check)). |
+| `check` | `<dir_or_tsv> [...]` | Проверка `subtitles.tsv` и `speakers.tsv`; `--fix` чистит BOM/CRLF/пустые строки/пробелы, `--fix-priorities` выравнивает приоритеты в диалоговых группах (см. [раздел 6](#6-валидация-словарей-dict_toolpy-check)). |
+| `cues` | `<audio_src> <lang_dir> [...]` | Авто-нарезка длинных клипов в sidecar `cues/*.srt` по VAD или `--timestamps <whisperx.json>`; при дублях `stem` автоматически именует файл как `0x<crc32>.srt`. |
 | `package` | `--game-dir <dir> --game-name <name> [...]` | Сборка релизного `.zip`-архива (см. [раздел 7](#7-упаковка-релизного-zip-dict_toolpy-package)). |
 | `tui` | *(нет)* | Запустить интерактивное консольное меню. |
 
@@ -175,15 +177,20 @@ python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 
 ## 6. Валидация словарей (`dict_tool.py check`)
 
-**Назначение:** строгая предрелизная проверка `subtitles.tsv` (принимает как папку языка `<dir>`, так и прямой путь к `subtitles.tsv`): кодировка UTF-8, 8 или 9 колонок через Tab, валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке. Флаг `--fix` убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы.
+**Назначение:** строгая предрелизная проверка `subtitles.tsv` (принимает как папку языка `<dir>`, так и прямой путь к `subtitles.tsv`):
+- **Ошибки (exit `1`):** кодировка UTF-8, 8–10 колонок через Tab, валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке.
+- **QA-предупреждения (с `--strict-qa` дают exit `1`):** `[TODO...]`, `[SFX]` не на `CC`, длинные клипы (`>= --long-sec`, по умолчанию `10.0` с) без sidecar `cues/*.srt`, расхождение длины `cues/*.srt` с `duration_sec` (`ends at` / `ends early`), inline-склейки спикеров (`— Speaker:`) внутри `.srt`, высокая скорость чтения (`> --max-cps`, по умолчанию `22.0` симв/с), нарушения `--glossary <tsv>`, смешение «ты» и «вы» внутри группы (`*_1`, `*_2`, …) и риск блокировки `priority 3..5` фокусом диалога.
+- **Флаг `--fix`:** убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы.
+- **Флаг `--fix-priorities`:** автоматически поднимает `priority 3..5 → 7` для не-`CC` строк внутри диалоговых групп с `priority >= 7`.
+- **Флаг `--sync-cues`:** переносит текст из sidecar `cues/0x<crc32>.srt` (`.srt` — единый источник правды) в fallback-ячейку `text_ru` в `subtitles.tsv`.
 
 **Зависимости:** только стандартная библиотека Python.
 
 ### Примеры запуска
 
 ```powershell
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru" --fix
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv"
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru" --fix --fix-priorities
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv" --glossary "scripts\<game>\glossary.tsv" --strict-qa
 ```
 
 ---

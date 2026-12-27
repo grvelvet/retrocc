@@ -153,6 +153,77 @@ def parse_pe_info(path: Path) -> tuple[str, set[str]] | None:
     return arch, imports
 
 
+def inspect_ttf_coverage(path: Path) -> list[str]:
+    """Return covered script tags ('Latin', 'Latin-Ext', 'Cyrillic') from a TTF/OTF Unicode cmap."""
+    try:
+        if path.stat().st_size > 32 * 1024 * 1024:
+            return []
+        data = path.read_bytes()
+    except OSError:
+        return []
+    if len(data) < 12:
+        return []
+    num_tables = struct.unpack_from(">H", data, 4)[0]
+    cmap_off = 0
+    for i in range(num_tables):
+        rec = 12 + i * 16
+        if rec + 16 > len(data):
+            return []
+        if data[rec:rec + 4] == b"cmap":
+            cmap_off = struct.unpack_from(">I", data, rec + 8)[0]
+            break
+    if not cmap_off or cmap_off + 4 > len(data):
+        return []
+    num_enc = struct.unpack_from(">H", data, cmap_off + 2)[0]
+    ranges: list[tuple[int, int]] = []
+    for i in range(num_enc):
+        rec = cmap_off + 4 + i * 8
+        if rec + 8 > len(data):
+            break
+        plat, enc, sub_rel = struct.unpack_from(">HHI", data, rec)
+        if not ((plat == 3 and enc in (1, 10)) or plat == 0):
+            continue
+        sub = cmap_off + sub_rel
+        if sub + 4 > len(data):
+            continue
+        fmt = struct.unpack_from(">H", data, sub)[0]
+        if fmt == 4 and sub + 16 <= len(data):
+            seg_x2 = struct.unpack_from(">H", data, sub + 6)[0]
+            seg_cnt = seg_x2 // 2
+            end_base = sub + 14
+            start_base = end_base + seg_x2 + 2
+            if start_base + seg_x2 > len(data):
+                continue
+            for s in range(seg_cnt):
+                ec = struct.unpack_from(">H", data, end_base + s * 2)[0]
+                sc = struct.unpack_from(">H", data, start_base + s * 2)[0]
+                if sc <= ec and sc != 0xFFFF:
+                    ranges.append((sc, ec))
+        elif fmt == 12 and sub + 16 <= len(data):
+            num_groups = struct.unpack_from(">I", data, sub + 12)[0]
+            grp_base = sub + 16
+            if grp_base + num_groups * 12 > len(data):
+                continue
+            for g in range(num_groups):
+                sc, ec, _ = struct.unpack_from(">III", data, grp_base + g * 12)
+                if sc <= ec:
+                    ranges.append((sc, ec))
+    if not ranges:
+        return []
+
+    def has_span(lo: int, hi: int) -> bool:
+        return any(sc <= hi and ec >= lo for sc, ec in ranges)
+
+    tags: list[str] = []
+    if has_span(0x0041, 0x007A):
+        tags.append("Latin")
+    if has_span(0x0100, 0x017F):
+        tags.append("Latin-Ext")
+    if has_span(0x0410, 0x044F):
+        tags.append("Cyrillic")
+    return tags
+
+
 def cmd_probe(args: argparse.Namespace) -> int:
     target = Path(args.target)
     all_exes: list[Path] = []
@@ -226,16 +297,23 @@ def cmd_probe(args: argparse.Namespace) -> int:
 
     archive_exts = set(ARCHIVE_HINTS.keys())
     movie_exts = {".bik", ".avi", ".ogv", ".smk", ".mp4", ".wmv"}
+    vector_font_exts = {".ttf", ".otf"}
+    bitmap_font_exts = {".fnt", ".fon"}
     archives: dict[str, int] = {}
     movies: dict[str, int] = {}
+    vector_fonts: list[tuple[str, list[str]]] = []
+    bitmap_fonts: dict[str, int] = {}
     pak_is_zip = False
     for p in game_dir.rglob("*"):
         if not p.is_file():
             continue
+        rel = p.relative_to(game_dir)
+        rel_parts = [part.lower() for part in rel.parent.parts]
+        if "retrocc" in rel_parts:
+            continue
         ext = p.suffix.lower()
         if ext == ".asi":
             # Only treat .asi as Miles Sound System audio/decoders inside an mss/ subfolder (other .asi files are usually mod plugins).
-            rel_parts = [part.lower() for part in p.relative_to(game_dir).parent.parts]
             if "mss" not in rel_parts:
                 continue
         if ext in archive_exts:
@@ -244,6 +322,10 @@ def cmd_probe(args: argparse.Namespace) -> int:
                 pak_is_zip = True
         elif ext in movie_exts:
             movies[ext] = movies.get(ext, 0) + 1
+        elif ext in vector_font_exts:
+            vector_fonts.append((rel.as_posix(), inspect_ttf_coverage(p)))
+        elif ext in bitmap_font_exts:
+            bitmap_fonts[ext] = bitmap_fonts.get(ext, 0) + 1
 
     unpack_hints: list[str] = []
     for ext in sorted(archives):
@@ -267,6 +349,18 @@ def cmd_probe(args: argparse.Namespace) -> int:
     if unpack_hints:
         print(f"Unpack   : {' | '.join(unpack_hints)}")
     print(f"Movies   : {', '.join(f'{k}({v})' for k, v in sorted(movies.items())) if movies else 'none'}")
+    font_parts: list[str] = []
+    if vector_fonts:
+        shown = sorted(vector_fonts)[:8]
+        font_parts.append(
+            ", ".join(f"{name} [{'/'.join(tags) if tags else 'unknown'}]" for name, tags in shown)
+            + (f" (+{len(vector_fonts) - len(shown)} more)" if len(vector_fonts) > len(shown) else "")
+        )
+    if bitmap_fonts:
+        font_parts.append(
+            f"bitmap: {', '.join(f'{k}({v})' for k, v in sorted(bitmap_fonts.items()))} (use a matching TTF or default Segoe UI)"
+        )
+    print(f"Fonts    : {'; '.join(font_parts) if font_parts else 'none (.ttf/.otf/.fnt/.fon)'}")
     best_proxy = proxy_hits[0] if proxy_hits else (proxy_transitive[0] if proxy_transitive else "version.dll")
     proxy_rec = best_proxy.removesuffix(".dll")
     print(f"Hint     : copy games/_template -> games/<game>, PROXY {proxy_rec}, build {arch} (.\\build.bat {arch} <game>)")

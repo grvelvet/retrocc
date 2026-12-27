@@ -28,6 +28,7 @@ Compact lookup for runtime file layout, dictionary schemas, TTL math, priority t
     ├── speakers.tsv       # Speaker display names & hex colors
     ├── ui.tsv             # Localized HUD messages (optional)
     ├── docs.tsv           # Document/note overlay cards (optional)
+    ├── cues/*.srt         # Optional multi-cue sidecar .srt for long audio lines
     └── movies/*.srt       # Cutscene subtitles (supports movies/<subdir>/<name>.srt)
 ```
 
@@ -39,11 +40,12 @@ Logs are written to `<game_dir>/retrocc.log`.
 
 > **Line-1 Header Rule:** `subtitles.tsv`, `fingerprints.tsv`, `ui.tsv`, and `docs.tsv` **always skip line 1** as a header. `speakers.tsv` skips empty lines, `#` comments, and `speaker_id\t`. All TSV parsers read **single lines** — literal `\n` sequences are not unescaped; long lines wrap automatically to the banner width. Use UTF-8 and real `Tab` characters.
 
-- **`subtitles.tsv` (8–9 tab columns):**
-  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint]`
+- **`subtitles.tsv` (8–10 tab columns):**
+  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint [\t cues_file]]`
   - `crc32_u8`: 8 lowercase hex digits (IEEE CRC-32 of decoded PCM), or `-`/`0` when matched via `sfx_id`/`sfx_define`.
   - `text_en`: source/fallback text; `text_ru`: **target localized text** for whatever language folder is active (despite the legacy column header).
   - `fingerprint`: optional 16 hex digits (64-bit Goertzel perceptual fingerprint, Hamming `<= 8` bits).
+  - `cues_file`: optional sidecar `.srt` path (relative to `lang/<lang>/` or `lang/<lang>/cues/`). When omitted, `Dictionary::load()` auto-checks `cues/<sfx_define_stem>.srt`, then `cues/0x<crc32>.srt` / `cues/<crc32>.srt`. Played sequentially in gameplay mode (empty cue speakers inherit the TSV row's speaker; invalid/empty `.srt` falls back to `text_ru`/`text_en`).
 - **`fingerprints.tsv` (optional, 2 tab columns):** `key_crc_or_define \t hex64_fp`
 - **`speakers.tsv` (optional, 3 tab columns):** `speaker_id \t display_label \t #RRGGBB`
 - **`ui.tsv` (optional, 2 tab columns):** `key \t localized_text`
