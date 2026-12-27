@@ -1,5 +1,11 @@
 # RetroCC Changelog
 
+## v1.4.0 — 2026-12-27
+- **UI & Input:** redesigned `F8` settings menu with display scaling and content-sized controls, added Source-style `[Banner] max_width`, consecutive same-speaker label deduplication, `Tiny`/`Ultra Long`/`Edge`/`Monologue` previewer tests, async key fallback when `WM_CHAR` is missing, and fixed inline `[CC]` eviction under `max_wrapped_lines`.
+- **Audio & Subtitles:** added FMOD 3 / `CrySoundSensor` (3D distance/pan, atomic callbacks), multi-cue sidecar `.srt` support with `0x<crc32>.srt`-first lookup, `utf8_path()` for Cyrillic sidecar paths, dialogue focus & cooldown for sidecar tracks, `tail_ms`-free focus end (`speech_end`), and opt-in `cue:` / `sub: dropped (focus)` diagnostics under `log_unmatched_crc`.
+- **Tooling & CI:** added font TTF/OTF `cmap` probing (`pe_probe`), `dict_tool.py cues --timestamps`, `--sync-cues`, `--fix-priorities`, `--glossary`, scream/loop clamping, `Long clips` summary, and `GIT_DEFAULT_HASH=sha256` for GitHub Actions.
+- **Hardening:** added Vulkan 24-ptr check & null guards, DX8 `CreateStateBlock` guard, `WaveOut`/`XAudio2` `4 MB` CRC cap, `winmm` missing-export `MMSYSERR_ERROR`, `MovieSubs` focus/Alt-Tab guard, and `input_capture` key seeding / RU-only `VK_OEM_2`.
+
 ## v1.3.1 — 2026-12-24
 - **Build & CI:** added `CMakePresets.json`, `build.bat`, `.github/workflows/ci.yml`, `tests/test_tools.py`, and fixed MSVC builds (`<d3d8.h>` guard, static CRT).
 - **Tooling:** merged modding helpers into `tools/dict_tool.py` (`tools/lib/`), narrowed `.asi` probe to `mss/` (20 MB DLL guard), generated plain-text `retrocc/README.txt` on package, and added dynamic isolation checks.
