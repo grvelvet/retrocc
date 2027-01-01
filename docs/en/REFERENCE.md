@@ -23,7 +23,7 @@ Compact lookup for runtime file layout, dictionary schemas, TTL math, priority t
 ├── profile.ini            # Optional game profile (layered before config.ini; preset.ini fallback)
 ├── config.ini             # User configuration (auto-created on first launch)
 └── lang/<lang>/           # e.g. en, ru, pl (switchable in-game via F8)
-    ├── subtitles.tsv      # Voice lines & [CC] (8–9 columns)
+    ├── subtitles.tsv      # Voice lines & [CC] (8–12 columns)
     ├── fingerprints.tsv   # Optional sidecar 64-bit audio fingerprints
     ├── speakers.tsv       # Speaker display names & hex colors
     ├── ui.tsv             # Localized HUD messages (optional)
@@ -40,12 +40,14 @@ Logs are written to `<game_dir>/retrocc.log`.
 
 > **Line-1 Header Rule:** `subtitles.tsv`, `fingerprints.tsv`, `ui.tsv`, and `docs.tsv` **always skip line 1** as a header. `speakers.tsv` skips empty lines, `#` comments, and `speaker_id\t`. All TSV parsers read **single lines** — literal `\n` sequences are not unescaped; long lines wrap automatically to the banner width. Use UTF-8 and real `Tab` characters.
 
-- **`subtitles.tsv` (8–10 tab columns):**
-  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint [\t cues_file]]`
+- **`subtitles.tsv` (8–12 tab columns):**
+  `crc32_u8 \t sfx_id \t sfx_define \t speaker \t duration_sec \t priority \t text_en \t text_ru [\t fingerprint [\t cues_file [\t layer [\t cooldown_group]]]]`
   - `crc32_u8`: 8 lowercase hex digits (IEEE CRC-32 of decoded PCM), or `-`/`0` when matched via `sfx_id`/`sfx_define`.
   - `text_en`: source/fallback text; `text_ru`: **target localized text** for whatever language folder is active (despite the legacy column header).
   - `fingerprint`: optional 16 hex digits (64-bit Goertzel perceptual fingerprint, Hamming `<= 8` bits).
-  - `cues_file`: optional sidecar `.srt` path (relative to `lang/<lang>/` or `lang/<lang>/cues/`). When omitted, `Dictionary::load()` auto-checks `cues/<sfx_define_stem>.srt`, then `cues/0x<crc32>.srt` / `cues/<crc32>.srt`. Played sequentially in gameplay mode (empty cue speakers inherit the TSV row's speaker; invalid/empty `.srt` falls back to `text_ru`/`text_en`).
+  - `cues_file`: optional sidecar `.srt` path (relative to `lang/<lang>/` or `lang/<lang>/cues/`). When omitted, `Dictionary::load()` checks `cues/0x<crc32>.srt` / `cues/<crc32>.srt` first, then `cues/<sfx_define_stem>.srt`, logging loaded counts plus `WARN` for orphan or non-canonical filenames. Played sequentially in gameplay mode (empty cue speakers inherit the TSV row's speaker; invalid/empty `.srt` falls back to `text_ru`/`text_en`).
+  - `layer`: optional `SubtitleLayer` (`dialogue | radio | bark_tactical | bark_taunt | effort | ambient | sfx`, or `-` to infer from `speaker`/`priority`). `enable_enemies` and the `2500 ms` per-speaker cooldown bind to `{bark_tactical, bark_taunt, effort}`.
+  - `cooldown_group`: optional semantic throttle key (or `-`) for grouping variations via `group_seen_`.
 - **`fingerprints.tsv` (optional, 2 tab columns):** `key_crc_or_define \t hex64_fp`
 - **`speakers.tsv` (optional, 3 tab columns):** `speaker_id \t display_label \t #RRGGBB`
 - **`ui.tsv` (optional, 2 tab columns):** `key \t localized_text`
@@ -59,9 +61,9 @@ Logs are written to `<game_dir>/retrocc.log`.
 - **TTL formula (`src/core/subs/dictionary.cpp`):**
   $$\text{TTL} = \text{clamp}(\max(\text{duration\_sec} \times 1000 + \text{tail\_ms},\; \text{utf8\_chars} \times 50),\; 1500,\; 30000)\text{ ms}$$
   Defaults: `tail_ms = 1200` (`[Subtitles]`), fade-in = `130 ms`, fade-out = `320 ms`, HUD pickup toasts = `2600 ms` (up to `3` lines, `350 ms` frame-repeat guard).
-- **Queue & eviction (`SubtitleManager`):** up to `max_lines` dialogue lines (default `5`, range `1` .. `10` in `[Appearance]`); optional `max_wrapped_lines` (`0` = unlimited, `1` .. `20`) caps total visual wrapped rows with balanced line breaks, truncating the newest replica with `…` if it alone exceeds the cap. Separate top `[CC]` cues use their own 4-line bucket so they do not evict dialogue. When full, replaces the lowest-priority line if `victim->priority <= incoming.priority`. When distinct `source_id` handles are present, new lines from the same speaker do not prematurely fade each other.
-- **Distance culling & fade (`[Audio]`):** `max_distance` and `distance_fade` apply only to non-relative audio with `priority < 7` (story dialogue `>= 7` is preserved). When `distance_fade = 1`, alpha linearly fades from `1.0` at `0.5 * max_distance` down to `0.35` at `max_distance`.
-- **Dialogue focus:** while any non-fading line has `priority >= 7`, incoming non-`CC` lines with `priority <= 5` are skipped; adding a `priority >= 7` line softly fades existing `priority <= 5` non-`CC` lines (`320 ms`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
+- **Queue, auto-paging & eviction (`SubtitleManager`):** up to `max_lines` dialogue lines (default `5`, range `1` .. `10` in `[Appearance]`, shared across `entries_` and `cue_tracks_`; visible bark lines capped at `2`); optional `max_wrapped_lines` (`0` = unlimited, `1` .. `20`) caps total visual wrapped rows with balanced line breaks, truncating the newest replica with `…` if it alone exceeds the cap. Long multi-sentence non-`CC` lines without a `.srt` (`duration_ms > 8000` or exceeding the wrap budget) auto-page sequentially inside `cue_tracks_`. Backends that emit `AudioEvent`/`MediaEvent` `Pause`, `Resume`, or `Position` (`playback_ms >= 0`) drive `PlaybackClock` directly. Separate top `[CC]` cues use their own 4-line bucket so they do not evict dialogue. When full, replaces the lowest-priority line if `victim->priority <= incoming.priority`. When distinct `source_id` handles are present, new lines from the same speaker do not prematurely fade each other.
+- **Distance culling & fade (`[Audio]`):** `max_distance` and `distance_fade` apply only to non-relative audio below dialogue/radio focus (`!is_dialogue_focus_layer && priority < 7`). When `distance_fade = 1`, alpha linearly fades from `1.0` at `0.5 * max_distance` down to `0.35` at `max_distance`.
+- **Dialogue focus:** while any non-fading `dialogue`/`radio`/`priority >= 7` entry or sidecar cue track is within its real speech duration (`speech_end`, excluding `tail_ms`), incoming lower non-`CC`/`sfx` lines (including `priority == 6` tactical barks) are skipped; adding a new focus line softly fades existing lower `entries_` and `cue_tracks_` (`320 ms`). Under `log_unmatched_crc = 1`, `retrocc.log` records `cue: start|stop|auto-page` and `sub: dropped (focus) ... rem=<ms>`.
 - **Cooldowns:**
 
   | Tier | Cooldown |
@@ -98,7 +100,7 @@ All 8 keys read by Zero-C++ profiles from `<game_dir>/retrocc/profile.ini` (lega
 | --- | --- | --- |
 | `name` | CMake target name | Profile identifier logged at startup. |
 | `target_exe` | *(empty = `*`)* | Exact `.exe` filename (e.g. `game.exe`) to skip launchers, or `*` for any process. |
-| `hooks` | *(empty = all)* | Comma/space-separated subset of compiled CMake `HOOKS` (`openal`, `dsound`, `miles`, `xaudio2`, `waveout`, `media`). |
+| `hooks` | *(empty = all)* | Comma/space-separated subset of compiled CMake `HOOKS` (`openal`, `dsound`, `miles`, `crysound`, `xaudio2`, `waveout`, `media`). |
 | `movie_ext` | `.ogv` | Cutscene file extension watched by `MovieSubsSensor`. |
 | `movie_dir` | `movie` | Case-insensitive folder token matched in cutscene paths (empty = any folder). |
 | `movie_ignore` | *(empty)* | Comma/space-separated lowercase filename stem prefixes to ignore (e.g. `menu_bg_`). |

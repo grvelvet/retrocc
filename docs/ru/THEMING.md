@@ -60,6 +60,7 @@
 - `border_thickness = 0.0` — толщина рамки в пикселях (`0.0` .. `4.0`)
 - `border_roughness = 0.0` — неровность/«рваность» краёв рамки (`0.0` .. `1.0`)
 - `padding_x = 16.0` (`4.0` .. `64.0`), `padding_y = 9.0` (`2.0` .. `32.0`) — внутренние отступы в пикселях
+- `max_width = 1.04` (`0.50` .. `1.60`) — максимальная ширина переноса текста как доля высоты экрана (в стиле Source `500/480`)
 - `wing_ratio = 0.0` — доля ширины градиентных «крыльев» по бокам (`0.0` .. `0.60`)
 - `rounding = 6.0` — скругление углов для сплошных плашек (`0.0` .. `16.0`)
 - `scanline_opacity = 0.24` — плотность сканлайнов в стиле `retro` (`0.0` .. `1.0`)
@@ -95,7 +96,7 @@
 - `log_unmatched_crc = 0` — писать ненайденные CRC32/FP аудио в `retrocc.log` (`1` | `0`)
 - `mouse_debug_log = 0` — логировать диагностику захвата мыши в `F8` (`1` | `0`)
 
-*(Поддерживаемые устаревшие алиасы ключей в `config.cpp`: `banner_bg`/`banner_bg_color`, `banner_border_top`, `banner_border_bot`, `banner_border_color` [задаёт сразу верх и низ], `banner_glow`, `banner_soft_edges`, `banner_border_width`, `banner_padding_x`/`banner_pad_x`, `banner_padding_y`/`banner_pad_y`, `banner_wing_ratio`, `banner_rounding`, `banner_scanline_opacity`, `enable_directional_cc`, `ttl_tail_ms`, `max_audio_distance`, `clear_on_audio_stop`.)*
+*(Поддерживаемые устаревшие алиасы ключей в `config.cpp`: `banner_bg`/`banner_bg_color`, `banner_border_top`, `banner_border_bot`, `banner_border_color` [задаёт сразу верх и низ], `banner_glow`, `banner_soft_edges`, `banner_border_width`, `banner_padding_x`/`banner_pad_x`, `banner_padding_y`/`banner_pad_y`, `banner_max_width`, `banner_wing_ratio`, `banner_rounding`, `banner_scanline_opacity`, `enable_directional_cc`, `ttl_tail_ms`, `max_audio_distance`, `clear_on_audio_stop`.)*
 
 ### Цвета говорящих (`speakers.tsv`)
 

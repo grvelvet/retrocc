@@ -67,8 +67,8 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 | | `--retranscribe` | Перераспознать даже те строки, у которых уже есть не-плейсхолдерный текст в `subtitles.tsv`. |
 | `align` | `<srt_or_dir> [...]` | Сдвиг, нормализация (CPS / `subtitles.tsv`) и VAD-привязка `.srt` (см. [раздел 4](#4-выравнивание-srt-роликов-dict_toolpy-align)). |
 | `fingerprint` | `<src> [--out <tsv>]` | Расчёт 64-битных Goertzel-отпечатков аудио (см. [раздел 5](#5-64-битные-аудио-отпечатки-dict_toolpy-fingerprint)). |
-| `check` | `<dir_or_tsv> [...]` | Проверка `subtitles.tsv` и `speakers.tsv`; `--fix` чистит BOM/CRLF/пустые строки/пробелы, `--fix-priorities` выравнивает приоритеты в диалоговых группах (см. [раздел 6](#6-валидация-словарей-dict_toolpy-check)). |
-| `cues` | `<audio_src> <lang_dir> [...]` | Авто-нарезка длинных клипов в sidecar `cues/*.srt` по VAD или `--timestamps <whisperx.json>`; при дублях `stem` автоматически именует файл как `0x<crc32>.srt`. |
+| `check` | `<dir_or_tsv> [...]` | Проверка `subtitles.tsv` и `speakers.tsv`; `--fix`, `--fix-priorities`, `--sync-cues`, `--audio-src`, `--long-sec 9.5`, `--strict-qa` (см. [раздел 6](#6-валидация-словарей-dict_toolpy-check)). |
+| `cues` | `<audio_src> <lang_dir> [...]` | Авто-нарезка длинных клипов (`--min-dur 9.0`, `--max-chars 90`, `--max-cue-sec 8.0`) в канонические `cues/0x<crc32>.srt` по VAD или `--timestamps <whisperx.json>`. |
 | `package` | `--game-dir <dir> --game-name <name> [...]` | Сборка релизного `.zip`-архива (см. [раздел 7](#7-упаковка-релизного-zip-dict_toolpy-package)). |
 | `tui` | *(нет)* | Запустить интерактивное консольное меню. |
 
@@ -178,7 +178,7 @@ python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 ## 6. Валидация словарей (`dict_tool.py check`)
 
 **Назначение:** строгая предрелизная проверка `subtitles.tsv` (принимает как папку языка `<dir>`, так и прямой путь к `subtitles.tsv`):
-- **Ошибки (exit `1`):** кодировка UTF-8, 8–10 колонок через Tab, валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке.
+- **Ошибки (exit `1`):** кодировка UTF-8, 8–12 колонок через Tab (`fingerprint`, `cues_file`, `layer`, `cooldown_group` опциональны), валидный и уникальный 8-символьный hex `crc32_u8` (или `-`/`0` при наличии `sfx_id`/`sfx_define`), уникальность `sfx_define`, непустой `speaker` (и наличие в `speakers.tsv`), `duration_sec > 0`, целочисленный `priority`, непустая 8-я колонка (`text_ru`) и валидный 16-символьный hex `fingerprint` в 9-й колонке.
 - **QA-предупреждения (с `--strict-qa` дают exit `1`):** `[TODO...]`, `[SFX]` не на `CC`, неканонические/«сиротские» файлы в `cues/` (не `0x<8 hex>.srt` или нет в `subtitles.tsv`), битые/немонотонные/перекрывающиеся таймкоды в `.srt`, расхождение длины `cues/*.srt` с `duration_sec` или реальным WAV (`--audio-src`), блоки `.srt` длиннее `135` симв. или `9.0` с, неразбитые клипы (`>= --long-sec`, по умолчанию `9.5` с, или `>= 135` симв.) без `cues/*.srt`, substring-склейки (`text_en` >= 20 симв. внутри другой строки) и эвристика многоспикерности (`>= 5.5` с), аномалии длины перевода (`len(ru)/len(en)` `< 0.45` или `> 2.2` при `len(en) > 50`), конфликт спикера по начальному обращению (`"Имя, …"`), inline-склейки спикеров (`— Speaker:`) внутри `.srt`, высокая скорость чтения (`> --max-cps`, по умолчанию `22.0` симв/с), нарушения `--glossary <tsv>`, смешение «ты» и «вы» внутри группы (`*_1`, `*_2`, …) и риск блокировки `priority 3..5` фокусом диалога.
 - **Флаг `--fix`:** убирает UTF-8 BOM, переводит переводы строк в LF, удаляет пустые строки и обрезает хвостовые пробелы.
 - **Флаг `--fix-priorities`:** автоматически поднимает `priority 3..5 → 7` для не-`CC` строк внутри диалоговых групп с `priority >= 7`.
@@ -189,8 +189,8 @@ python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 ### Примеры запуска
 
 ```powershell
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru" --fix --fix-priorities
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv" --glossary "scripts\<game>\glossary.tsv" --strict-qa
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru" --fix --fix-priorities --sync-cues
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\ru\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\ru\speakers.tsv" --audio-src "<audio_dir_or_pak>" --glossary "scripts\<game>\glossary.tsv" --strict-qa
 ```
 
 ---

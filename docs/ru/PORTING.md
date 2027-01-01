@@ -21,7 +21,7 @@
 RetroCC спроектирован как модульный оверлей: ядро (`src/core/`) не зависит от конкретной игры и общается с ней через события (`AudioEvent`, `MediaEvent`, `DocumentEvent`, `UiTextEvent`). При портировании на новую игру настраиваются **три слоя**: прокси-загрузка, сенсоры (аудио/текст/видео) и рендер-бэкенд.
 
 ### Два способа подключить игру
-- **Zero-C++ (для типовых игр на OpenAL / DirectSound / Miles / XAudio2 / WaveOut + видео):** скопируйте `games/_template/` в `games/<game>/`, укажите в `CMakeLists.txt` только `PROXY` и `HOOKS` без `SOURCES` (подключится общий `generic_profile.cpp`), а имя процесса, настройки роликов и тему задайте в `assets/retrocc/profile.ini`. *Примечание:* Zero-C++ означает, что писать код на C++ не нужно, однако сборка прокси-DLL через CMake всё равно требуется (если не используется готовый бинарник).
+- **Zero-C++ (для типовых игр на OpenAL / DirectSound / Miles / CrySound / XAudio2 / WaveOut + видео):** скопируйте `games/_template/` в `games/<game>/`, укажите в `CMakeLists.txt` только `PROXY` и `HOOKS` без `SOURCES` (подключится общий `generic_profile.cpp`), а имя процесса, настройки роликов и тему задайте в `assets/retrocc/profile.ini`. *Примечание:* Zero-C++ означает, что писать код на C++ не нужно, однако сборка прокси-DLL через CMake всё равно требуется (если не используется готовый бинарник).
 - **Гибридный профиль (C++ + `profile.ini`):** если нужны нестандартные хуки в память, `FallbackResolver`, `NativeSubsSensor` или кастомная геометрия `OverlayHooks`, добавьте `game_profile.cpp` / свои сенсоры в `SOURCES`, оставив оформление в `profile.ini`.
 
 ---
@@ -69,7 +69,7 @@ ctest --preset x64
 - **Важен декодированный PCM:** `CRC32` в `subtitles.tsv` считается именно по **декодированным PCM-байтам**, попадающим в аудиобуфер (`alBufferData`, `IDirectSoundBuffer::Unlock`, `IXAudio2SourceVoice::SubmitSourceBuffer`, `waveOutWrite`), а не по сжатым `.ogg`/`.mp3` на диске.
 - **Многоуровневый поиск (`Dictionary::find_sound`):** `crc32` -> `sfx_id` -> `resource_name` (точный lowercase, затем имя файла без расширения) -> 64-битный аудио-отпечаток `fingerprint` (расстояние Хэмминга `<= 8` бит). При разных декодерах/ресемплинге опирайтесь на `sfx_id`/`resource_name` (`FallbackResolver`) или `fingerprint`.
 - **Единицы дистанции:** подберите `max_distance` в `profile.ini` или `config.ini` под масштаб мира игры (`0` отключает отсечение по расстоянию).
-- **Аудио-API:** `OpenALSensor` сам находит и подгружает локальный `OpenAL32.dll` / `soft_oal.dll` или `wrap_oal.dll` (моно-буферы идут как SFX, стерео — как `MediaEvent::SyncAudio`); `DirectSoundSensor` поддерживает `DuplicateSoundBuffer`, 3D-позиционирование и `SetVolume`/`SetPan`; `MilesSensor` перехватывает `mss32.dll`; `XAudio2Sensor` поддерживает **XAudio2 `2.8` / `2.9`**; `WaveOutSensor` перехватывает `winmm.dll`.
+- **Аудио-API:** `OpenALSensor` сам находит и подгружает локальный `OpenAL32.dll` / `soft_oal.dll` или `wrap_oal.dll` (моно-буферы идут как SFX, стерео — как `MediaEvent::SyncAudio`); `DirectSoundSensor` поддерживает `DuplicateSoundBuffer`, 3D-позиционирование и `SetVolume`/`SetPan`; `MilesSensor` перехватывает `mss32.dll`; `XAudio2Sensor` поддерживает **XAudio2 `2.8` / `2.9`**; `WaveOutSensor` перехватывает `winmm.dll`; `CrySoundSensor` перехватывает FMOD 3 / `crysound.dll` (3D-дистанция/панорама и pause/resume/position).
 
 > Точная формула TTL, таблицы приоритетов и кулдаунов, диапазоны глифов (`kGlyphRanges`) и заметки по переводу на другие языки вынесены в [REFERENCE.md](REFERENCE.md). Настройка тем (`retro`/`modern`, цвета, `custom_font`, `OverlayHooks`) — в [THEMING.md](THEMING.md).
 
@@ -159,7 +159,7 @@ src/
 ├── core/              # Game-agnostic ядро (EventBus, Dictionary, SubtitleManager, OverlayUI)
 └── backends/
     ├── proxy/         # version_dll, winmm_dll, dinput8_dll + generic_profile.cpp (Zero-C++)
-    ├── hooks/         # openal, dsound, miles, xaudio2, waveout, media
+    ├── hooks/         # openal, dsound, miles, crysound, xaudio2, waveout, media
     ├── render/        # auto, dx11, dx9, dx8, gl, vulkan
     └── input/         # захват ввода Win32 + DirectInput8 для меню F8
 games/_template/       # стартовый Zero-C++ шаблон профиля игры

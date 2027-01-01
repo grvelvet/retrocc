@@ -62,11 +62,13 @@ pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
 | | `--device <dev>` | Whisper compute device: `auto` (CUDA `float16` → `int8_float16` → CPU `int8`), `cuda`, or `cpu`. |
 | | `--batch-size <n>` | Whisper batch size (`> 1` enables `BatchedInferencePipeline`; default: `1`). |
 | | `--prompt <text>` | Optional `initial_prompt` (character names, lore terms) for Whisper or HTTP ASR. |
+| | `--glossary <tsv>` | Optional 2-column `glossary.tsv` — appends terms automatically to `initial_prompt`. |
 | | `--min-speech-sec <f>` | Clips shorter than this duration (seconds) are tagged as `CC` / `[SFX]` (default: `0.45`). |
 | | `--retranscribe` | Re-run ASR even for rows that already have non-placeholder text in `subtitles.tsv`. |
 | `align` | `<srt_or_dir> [...]` | Shift, normalize (CPS / `subtitles.tsv`), and VAD-snap `.srt` cutscene cues (see [Section 4](#4-cutscene-srt-alignment-dict_toolpy-align)). |
 | `fingerprint` | `<src> [--out <tsv>]` | Compute 64-bit Goertzel audio fingerprints (see [Section 5](#5-64-bit-audio-fingerprints-dict_toolpy-fingerprint)). |
-| `check` | `<dir_or_tsv> [--speakers <tsv>] [--fix]` | Validate `subtitles.tsv` (and `speakers.tsv`); `--fix` strips BOM, normalizes LF, removes blank lines, and trims trailing spaces (see [Section 6](#6-dictionary-validation-dict_toolpy-check)). |
+| `check` | `<dir_or_tsv> [...]` | Validate `subtitles.tsv` (and `speakers.tsv`); `--fix` strips BOM/CRLF/blank lines/spaces, `--fix-priorities` aligns dialogue group priorities, `--sync-cues` mirrors `cues/*.srt` → `text_ru`, `--audio-src` checks real WAV durations, `--strict-qa` fails on warnings (see [Section 6](#6-dictionary-validation-dict_toolpy-check)). |
+| `cues` | `<audio_src> <lang_dir> [...]` | Auto-split long clips (`--min-dur 9.0`, `--max-chars 90`, `--max-cue-sec 8.0`) into canonical `cues/0x<crc32>.srt` using VAD or `--timestamps <whisperx.json>`. |
 | `package` | `--game-dir <dir> --game-name <name> [...]` | Build a distributable release `.zip` (see [Section 7](#7-release-zip-packaging-dict_toolpy-package)). |
 | `tui` | *(none)* | Launch interactive terminal menu. |
 
@@ -175,15 +177,18 @@ python tools/dict_tool.py fingerprint "D:\Sounds\intro.wav"
 
 ## 6. Dictionary Validation (`dict_tool.py check`)
 
-**Purpose:** Strict pre-release validator for `subtitles.tsv` (accepts either a language directory `<dir>` or a direct path to `subtitles.tsv`). Checks UTF-8 encoding, 8 or 9 tab columns, valid/unique 8-hex `crc32_u8` (or `-`/`0` when `sfx_id`/`sfx_define` is set), unique `sfx_define`, non-empty `speaker` (and membership in `speakers.tsv`), `duration_sec > 0`, integer `priority`, non-empty column 8 (`text_ru`), and valid 16-hex `fingerprint` when column 9 is present. Passing `--fix` strips UTF-8 BOM, normalizes LF, removes blank lines, and trims trailing spaces.
+**Purpose:** Strict pre-release validator for `subtitles.tsv` (accepts either a language directory `<dir>` or a direct path to `subtitles.tsv`):
+- **Errors (exit `1`):** UTF-8 encoding, 8–12 tab columns (`fingerprint`, `cues_file`, `layer`, `cooldown_group` optional), valid/unique 8-hex `crc32_u8` (or `-`/`0` when `sfx_id`/`sfx_define` is set), unique `sfx_define`, non-empty `speaker` (and membership in `speakers.tsv`), `duration_sec > 0`, integer `priority`, non-empty column 8 (`text_ru`), and valid 16-hex `fingerprint`.
+- **QA warnings (exit `1` with `--strict-qa`):** `[TODO...]`, `[SFX]` not on `CC`, non-canonical/orphan `cues/*.srt` (must be `0x<8 hex>.srt` and referenced by `subtitles.tsv`), malformed/non-monotonic/overlapping `.srt` timecodes, `max_end` mismatch vs `duration_sec` or real WAV (`--audio-src`), `.srt` blocks `> 135` chars or `> 9.0 s`, unsplit clips (`>= --long-sec`, default `9.5 s`, or `>= 135` chars) without `cues/*.srt`, substring splices (`norm_en >= 20` chars) and multi-speaker heuristic (`>= 5.5 s`), translation length ratio (`< 0.45` or `> 2.2` for `len(en) > 50`), leading vocative speaker conflicts, inline `— Speaker:` switches, high reading speed (`> --max-cps`, default `22.0`), `--glossary <tsv>` mismatches, mixed informal/formal pronouns (`ты`/`вы`), and `priority 3..5` focus-block risk.
+- **Auto-fix flags:** `--fix` (strip BOM, normalize LF, drop blank lines, trim trailing spaces), `--fix-priorities` (bump `3..5 → 7` in dialogue groups with `>= 7`), `--sync-cues` (update `text_ru` from `cues/0x<crc32>.srt`).
 
 **Dependencies:** Python stdlib only.
 
 ### Examples
 
 ```powershell
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\en" --fix
-python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\en\speakers.tsv"
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\en" --fix --fix-priorities --sync-cues
+python tools/dict_tool.py check "<game_dir>\retrocc\lang\en\subtitles.tsv" --speakers "<game_dir>\retrocc\lang\en\speakers.tsv" --audio-src "<audio_dir_or_pak>" --glossary "scripts\<game>\glossary.tsv" --strict-qa
 ```
 
 ---

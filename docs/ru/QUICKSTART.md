@@ -56,6 +56,7 @@ Hint     : copy games/_template -> games/<game>, PROXY version, build x86 (.\bui
   | `OpenALSensor` | `openal` |
   | `DirectSoundSensor` | `dsound` |
   | `MilesSensor (mss32.dll)` | `miles` |
+  | `CrySoundSensor (crysound.dll)` | `crysound` |
   | `XAudio2Sensor` | `xaudio2` |
   | `winmm (waveOut/PlaySound ...)` | `waveout` |
   | Видеоролики в `Movies` | `media` |
@@ -78,7 +79,7 @@ Copy-Item -Recurse games\_template games\my_game
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
        PROXY   version        # version | winmm | dinput8 (без суффикса _dll!)
-       HOOKS   openal media   # openal | dsound | miles | xaudio2 | waveout | media
+       HOOKS   openal media   # openal | dsound | miles | crysound | xaudio2 | waveout | media
    )
    ```
 2. Отредактируйте **`games/my_game/assets/retrocc/profile.ini`**: укажите `name`, `target_exe` и `hooks` (при использовании `media` задайте `movie_ext` и `movie_dir` — регистр не важен; `movie_before_open` и `movie_track_close` оставьте по умолчанию, меняйте только если титры роликов стартуют не вовремя или не гаснут при пропуске):

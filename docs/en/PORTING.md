@@ -21,7 +21,7 @@
 RetroCC is a modular overlay engine: the core (`src/core/`) is game-agnostic and communicates via events (`AudioEvent`, `MediaEvent`, `DocumentEvent`, `UiTextEvent`). Porting a new game requires configuring **three layers**: proxy loading, sensors (audio/text/video), and the render backend.
 
 ### Two Ways to Add a Game
-- **Zero-C++ (for standard OpenAL / DirectSound / Miles / XAudio2 / WaveOut + video games):** copy `games/_template/` to `games/<game>/`, declare only `PROXY` and `HOOKS` in `CMakeLists.txt` without `SOURCES` (automatically links `generic_profile.cpp`), and set `[Profile]`, `[Appearance]`, and `[Banner]` in `assets/retrocc/profile.ini`. *Note:* Zero-C++ means you do not need to write C++ code, though compiling the proxy DLL with CMake is still required unless using a prebuilt binary.
+- **Zero-C++ (for standard OpenAL / DirectSound / Miles / CrySound / XAudio2 / WaveOut + video games):** copy `games/_template/` to `games/<game>/`, declare only `PROXY` and `HOOKS` in `CMakeLists.txt` without `SOURCES` (automatically links `generic_profile.cpp`), and set `[Profile]`, `[Appearance]`, and `[Banner]` in `assets/retrocc/profile.ini`. *Note:* Zero-C++ means you do not need to write C++ code, though compiling the proxy DLL with CMake is still required unless using a prebuilt binary.
 - **Hybrid profile (C++ + `profile.ini`):** when custom memory hooks, `FallbackResolver`, `NativeSubsSensor`, or custom `OverlayHooks` geometry are needed, add `game_profile.cpp` / custom sensors via `SOURCES` while keeping styling in `profile.ini`.
 
 ---
@@ -69,7 +69,7 @@ ctest --preset x64
 - **Decoded PCM matters:** `CRC32` in `subtitles.tsv` is hashed from the **decoded PCM bytes** reaching the audio API (`alBufferData`, `IDirectSoundBuffer::Unlock`, `IXAudio2SourceVoice::SubmitSourceBuffer`, `waveOutWrite`), not compressed `.ogg`/`.mp3` files on disk.
 - **Multi-tier lookup (`Dictionary::find_sound`):** `crc32` -> `sfx_id` -> `resource_name` (exact lowercase, then stem) -> 64-bit perceptual `fingerprint` (Hamming `<= 8` bits). Prefer `sfx_id`/`resource_name` (`FallbackResolver`) or `fingerprint` when decoders/resampling vary across game versions.
 - **Distance units:** Tune `max_distance` in `profile.ini` or `config.ini` to match the engine's world units (`0` disables distance culling).
-- **Audio APIs:** `OpenALSensor` auto-detects/preloads local `OpenAL32.dll` / `soft_oal.dll` or `wrap_oal.dll` (mono = gameplay SFX, stereo = `MediaEvent::SyncAudio` by default); `DirectSoundSensor` handles `DuplicateSoundBuffer`, 3D listener/buffer, and `SetVolume`/`SetPan`; `MilesSensor` hooks `mss32.dll`; `XAudio2Sensor` supports **XAudio2 `2.8` / `2.9`**; `WaveOutSensor` hooks `winmm.dll`.
+- **Audio APIs:** `OpenALSensor` auto-detects/preloads local `OpenAL32.dll` / `soft_oal.dll` or `wrap_oal.dll` (mono = gameplay SFX, stereo = `MediaEvent::SyncAudio` by default); `DirectSoundSensor` handles `DuplicateSoundBuffer`, 3D listener/buffer, and `SetVolume`/`SetPan`; `MilesSensor` hooks `mss32.dll`; `XAudio2Sensor` supports **XAudio2 `2.8` / `2.9`**; `WaveOutSensor` hooks `winmm.dll`; `CrySoundSensor` hooks FMOD 3 / `crysound.dll` (3D distance/pan and pause/resume/position tracking).
 
 > For exact TTL formulas, priority/cooldown tables, `[CC]` directional glyph ranges (`kGlyphRanges`), and third-language translation notes, see [REFERENCE.md](REFERENCE.md). For visual styling (`retro`/`modern`, colors, `custom_font`, `OverlayHooks`), see [THEMING.md](THEMING.md).
 
@@ -159,7 +159,7 @@ src/
 ├── core/              # Game-agnostic core (EventBus, Dictionary, SubtitleManager, OverlayUI)
 └── backends/
     ├── proxy/         # version_dll, winmm_dll, dinput8_dll + generic_profile.cpp (Zero-C++)
-    ├── hooks/         # openal, dsound, miles, xaudio2, waveout, media
+    ├── hooks/         # openal, dsound, miles, crysound, xaudio2, waveout, media
     ├── render/        # auto, dx11, dx9, dx8, gl, vulkan
     └── input/         # Win32 + DirectInput8 input capture for F8 overlay
 games/_template/       # Starter Zero-C++ game profile template

@@ -56,6 +56,7 @@ Note the key lines from the output:
   | `OpenALSensor` | `openal` |
   | `DirectSoundSensor` | `dsound` |
   | `MilesSensor (mss32.dll)` | `miles` |
+  | `CrySoundSensor (crysound.dll)` | `crysound` |
   | `XAudio2Sensor` | `xaudio2` |
   | `winmm (waveOut/PlaySound ...)` | `waveout` |
   | Cutscene videos in `Movies` | `media` |
@@ -78,7 +79,7 @@ Copy-Item -Recurse games\_template games\my_game
    ```cmake
    retrocc_add_game_dll(retrocc_my_game
        PROXY   version        # version | winmm | dinput8 (no _dll suffix!)
-       HOOKS   openal media   # openal | dsound | miles | xaudio2 | waveout | media
+       HOOKS   openal media   # openal | dsound | miles | crysound | xaudio2 | waveout | media
    )
    ```
 2. Edit **`games/my_game/assets/retrocc/profile.ini`** and set `name`, `target_exe`, and `hooks` (if using `media`, set `movie_ext` and `movie_dir`, matched case-insensitively; leave `movie_before_open` / `movie_track_close` at defaults unless cutscene subs start off-timing or stay stuck when skipping):

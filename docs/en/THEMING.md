@@ -60,6 +60,7 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `border_thickness = 0.0` — border width in px (`0.0` .. `4.0`)
 - `border_roughness = 0.0` — organic border unevenness (`0.0` .. `1.0`)
 - `padding_x = 16.0` (`4.0` .. `64.0`), `padding_y = 9.0` (`2.0` .. `32.0`) — inner banner padding in px
+- `max_width = 1.04` (`0.50` .. `1.60`) — max text wrap width as ratio of display height (Source-style `500/480`)
 - `wing_ratio = 0.0` — feathered side-wing width ratio (`0.0` .. `0.60`)
 - `rounding = 6.0` — corner rounding in px for solid banners (`0.0` .. `16.0`)
 - `scanline_opacity = 0.24` — retro scanline darkness (`0.0` .. `1.0`)
@@ -95,7 +96,7 @@ Config files live at `<game_dir>/retrocc/profile.ini` *(optional; legacy `preset
 - `log_unmatched_crc = 0` — dump unmatched audio CRC32/FP to `retrocc.log` (`1` | `0`)
 - `mouse_debug_log = 0` — log `F8` mouse capture diagnostics (`1` | `0`)
 
-*(Legacy key aliases also accepted by `config.cpp`: `banner_bg`/`banner_bg_color`, `banner_border_top`, `banner_border_bot`, `banner_border_color` [sets both top & bottom], `banner_glow`, `banner_soft_edges`, `banner_border_width`, `banner_padding_x`/`banner_pad_x`, `banner_padding_y`/`banner_pad_y`, `banner_wing_ratio`, `banner_rounding`, `banner_scanline_opacity`, `enable_directional_cc`, `ttl_tail_ms`, `max_audio_distance`, `clear_on_audio_stop`.)*
+*(Legacy key aliases also accepted by `config.cpp`: `banner_bg`/`banner_bg_color`, `banner_border_top`, `banner_border_bot`, `banner_border_color` [sets both top & bottom], `banner_glow`, `banner_soft_edges`, `banner_border_width`, `banner_padding_x`/`banner_pad_x`, `banner_padding_y`/`banner_pad_y`, `banner_max_width`, `banner_wing_ratio`, `banner_rounding`, `banner_scanline_opacity`, `enable_directional_cc`, `ttl_tail_ms`, `max_audio_distance`, `clear_on_audio_stop`.)*
 
 ### Speaker Colors (`speakers.tsv`)
 
