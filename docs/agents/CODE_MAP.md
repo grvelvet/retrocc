@@ -78,35 +78,38 @@ RetroCC/
 ## 3. Core Contracts & Constants
 
 ### `AudioEvent` (`src/core/retrocc/types.hpp`)
-- `kind`: `Play` | `Stop`
+- `kind`: `Play` | `Stop` | `Pause` | `Resume` | `Position`
 - `crc32`: raw PCM buffer IEEE CRC-32 (optional if `sfx_id` or `resource_name` is set)
 - `sfx_id`: engine numeric sound ID (optional)
 - `resource_name`: filename or symbolic ID (optional; matched case-insensitively and by stem)
-- `source_id`: opaque channel/source handle used by `AudioEvent::Kind::Stop`
-- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable; note: `MilesSensor` computes `hypot(x,y,z)` directly from origin assuming listener-relative coords)
+- `source_id`: opaque channel/source handle used by `Stop` / `Pause` / `Resume` / `Position`
+- `playback_ms`: optional backend audio cursor position in ms (`>= 0` drives `ActiveCueTrack` / `SrtPlayer` directly; `-1` uses freezable steady_clock timer)
+- `distance`, `is_relative`, `pan` (`-1.0` left .. `+1.0` right; `enable_directional_cc` arrow prefix/suffix `◄`/`►` kept in core with `U+25BA`/`U+25C4` in `kGlyphRanges`, hidden from `F8` UI while 3D pan across games is unreliable; `MilesSensor` subtracts listener coordinates/orientation from sample 3D coordinates)
 
 ### `Dictionary::find_sound(const AudioEvent&)` (`src/core/subs/dictionary.cpp`)
 Lookup priority: `ev.crc32` (`!= 0`) -> `ev.sfx_id` (`!= 0`) -> `ev.resource_name` (exact lowercase, then filename stem; `sounds_by_name_` indexes both full lowercase `sfx_define` and its bare stem via `try_emplace`) -> `ev.audio_fp` (64-bit Goertzel fingerprint, Hamming `<= 8` bits).
 - `TTL = clamp(max(duration_sec * 1000 + tail_ms, utf8_chars * 50), 1500, 30000)` ms (`tail_ms = 1200` in `[Subtitles]`); when both entries carry non-zero `source_id`, only matching `source_id` fades previous line (falls back to same non-`CC` speaker otherwise).
 
 ### `SubtitleManager` Rules (`src/core/subs/subtitle_manager.cpp`)
-- `kMaxLines` configurable via `max_lines` (`1..10`, default `5`; separate top `[CC]` bucket capped at `4`), `max_wrapped_lines` (`0` = unlimited, `1..20`, balanced wrapping + `…` truncation on newest row), `kSubtitleFadeInMs = 130`, `kSubtitleFadeOutMs = 320` (shared ease-out helper `compute_subtitle_anim` in `util.hpp`).
-- Distance culling & fade: `max_distance` and `distance_fade` (linear `1.0 → 0.35` over `0.5 * max_distance .. max_distance`) apply only to non-relative audio with `priority < 7` (story dialogue `>= 7` is preserved).
+- `kMaxLines` configurable via `max_lines` (`1..10`, default `5`, shared across both `entries_` and `cue_tracks_`; separate top `[CC]` bucket capped at `4`; simultaneously visible bark lines capped at `2`), `max_wrapped_lines` (`0` = unlimited, `1..20`, balanced wrapping + `…` truncation on newest row; auto-paging char budget dynamically tracks `banner_max_width` & `font_scale`), `kSubtitleFadeInMs = 130`, `kSubtitleFadeOutMs = 320` (shared ease-out helper `compute_subtitle_anim` in `util.hpp`).
+- Layers (`SubtitleLayer`): `dialogue` | `radio` | `bark_tactical` | `bark_taunt` | `effort` | `ambient` | `sfx` (parsed from optional `layer` column or inferred from `speaker`/`priority`). `enable_enemies` and `speaker_cooldown` (`2500 ms`) bind to `{bark_tactical, bark_taunt, effort}`. `cooldown_group` throttles semantic variations via `group_seen_`.
+- Distance culling & fade: `max_distance` and `distance_fade` (linear `1.0 → 0.35` over `0.5 * max_distance .. max_distance`) apply only to non-relative audio below dialogue/radio focus (`!is_dialogue_focus_layer && priority < 7`).
 - Fallback resolver: `set_fallback_resolver(fn)` is invoked on audio lookup miss (when `resource_name` is empty) to resolve an engine-level sound name and retry lookup cleanly without duplicate `recent_audio()` entries.
 - Eviction: when full, replaces minimum-`priority` entry if `victim->priority <= incoming.priority`.
-- Dialogue focus: while any active (not fading out) entry has `priority >= 7`, incoming `priority <= 5` non-`CC` lines are skipped; when a new `priority >= 7` line is added, existing `priority <= 5` non-`CC` lines softly fade (`kFadeOutMs`). `priority == 6` (alert/combat) and `CC` are never blocked or faded.
+- Dialogue focus: while any active (not fading out) `dialogue`/`radio`/`priority >= 7` entry or cue track is running, all lower non-`CC`/`sfx` lines (including `priority == 6` tactical barks) are blocked; when a new focus line arrives, existing lower `entries_` and `cue_tracks_` softly fade (`kFadeOutMs`).
 - Cooldowns:
   - `priority >= 8`: `2000 ms` per `crc32`/`sfx_id` (`kVoiceCrcCooldown`); distinct lines never blocked; repeats refresh `expires`.
-  - `priority <= 2` or `CC`: `3500 ms` per identical `text_ru` (`kCombatTextCooldown`) + `2500 ms` per-speaker rate limit at `priority == 2`.
-  - `priority == 3` / `Announcer`: `10000 ms`; `priority == 4` (looping/ambient NPC speech): `30000 ms`; `5 <= priority <= 7`: `6000 ms`.
-- `AudioEvent::Kind::Stop` (when `clear_on_audio_stop = 1`): clamps matching `source_id` entry's `expires` to `now + kFadeOutMs`.
+  - `sfx` (`CC`) or bark layers: `3500 ms` per identical `text_ru` (`kCombatTextCooldown`) + `2500 ms` per-speaker rate limit on bark layers.
+  - `priority == 3` / `Announcer`: `10000 ms`; `ambient` / `priority == 4`: `30000 ms`; other `priority < 8`: `6000 ms`.
+- Cross-cue speaker memory (`SrtPlayer::apply_speaker_memory`): suppresses duplicate speaker prefixes across consecutive cues in `ActiveCueTrack` and `SrtPlayer`, restoring on speaker change or pause `> 3000 ms`.
+- `Pause` / `Resume` / `Position` / `Stop`: `PlaybackClock` drives `ActiveCueTrack` and `SrtPlayer` via backend `playback_ms` cursor or freezable timer during pause; `Stop` (when `clear_on_audio_stop = 1`) unpauses and clamps remaining duration to `kFadeOutMs`.
 
 ### Runtime Files (`<game_dir>/retrocc/`)
 - `PACK_VERSION` — optional plain-text version of the game's subtitle pack (e.g. `1.0.0`), independent of the engine `VERSION`; logged at startup, shown in the `F8` title bar (`engine_version()` / `pack_version()` in `src/core/retrocc/log.hpp`), and picked up by `tools/dict_tool.py package` (`<game>-v<pack>_RetroCC-v<engine>.zip`, supports `--dll` for x86/non-`version.dll` proxies).
 - `profile.ini` — optional data-driven game profile loaded before `config.ini` (and reloaded on `F10`), activating `theme_mode = game` without C++ edits (legacy `preset.ini` is supported as a fallback; initial `lang` set here applies only before `config.ini` is created); Zero-C++ profiles (`generic_profile.cpp`) also read `[Profile]` (`name`, `target_exe`, `hooks`, `movie_ext`, `movie_dir`, `movie_ignore`, `movie_before_open`, `movie_track_close`) from `profile.ini` / `preset.ini`.
 - `config.ini` — auto-created on first run; logs go to `<game_dir>/retrocc.log`.
-- `lang/<lang>/subtitles.tsv` — UTF-8, **header on line 1 (always skipped)**, 8–9 tab columns:
-  `crc32_u8  sfx_id  sfx_define  speaker  duration_sec  priority  text_en  text_ru  [fingerprint]` (`crc32_u8` may be `-` or `0` if matched by `sfx_id`/`sfx_define`; 9th column `fingerprint` is optional and can also live in sidecar `fingerprints.tsv`).
+- `lang/<lang>/subtitles.tsv` — UTF-8 (no BOM, LF), **header on line 1 (parsed by column name for optional columns)**, 8 required + up to 4 optional tab columns:
+  `crc32_u8  sfx_id  sfx_define  speaker  duration_sec  priority  text_en  text_ru  [fingerprint]  [cues_file]  [layer]  [cooldown_group]` (`crc32_u8` may be `-` or `0` if matched by `sfx_id`/`sfx_define`; `layer` accepts `dialogue|radio|bark_tactical|bark_taunt|effort|ambient|sfx` or `-` for priority/speaker fallback; `cooldown_group` is an optional semantic throttle key or `-`).
 - `lang/<lang>/speakers.tsv` — optional, skips `#` and `speaker_id\t`, 3 tab columns: `speaker_id  display_label  #RRGGBB`.
 - `lang/<lang>/ui.tsv` — optional, **header on line 1 (skipped)**, 2 tab columns: `key  localized_text`.
 - `lang/<lang>/docs.tsv` — optional, **header on line 1 (skipped)**, 4 tab columns: `doc_id  kind  title  text`.

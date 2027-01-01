@@ -22,6 +22,8 @@ struct SoundEntry {
     std::chrono::milliseconds ttl{3000};
     std::uint32_t duration_ms{0};
     std::filesystem::path cues_path{};
+    SubtitleLayer layer{SubtitleLayer::Dialogue};
+    std::string cooldown_group{};
 };
 
 struct SpeakerStyle {

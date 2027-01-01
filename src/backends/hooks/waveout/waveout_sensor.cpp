@@ -30,6 +30,8 @@ struct State {
     std::atomic<EventBus*> bus{nullptr};
     safetyhook::InlineHook open;
     safetyhook::InlineHook write;
+    safetyhook::InlineHook pause;
+    safetyhook::InlineHook restart;
     safetyhook::InlineHook reset;
     safetyhook::InlineHook close;
     std::unordered_map<HWAVEOUT, WaveFormatInfo> formats;
@@ -91,6 +93,28 @@ MMRESULT WINAPI hk_waveOutWrite(HWAVEOUT hwo, LPWAVEHDR pwh, UINT cbwh) {
     return s.write.stdcall<MMRESULT>(hwo, pwh, cbwh);
 }
 
+MMRESULT WINAPI hk_waveOutPause(HWAVEOUT hwo) {
+    auto& s = st();
+    const MMRESULT res = s.pause.stdcall<MMRESULT>(hwo);
+    if (res == MMSYSERR_NOERROR && hwo) {
+        if (EventBus* bus = s.bus.load(std::memory_order_acquire)) {
+            bus->push(AudioEvent{.kind = AudioEvent::Kind::Pause, .source_id = handle_to_id(hwo)});
+        }
+    }
+    return res;
+}
+
+MMRESULT WINAPI hk_waveOutRestart(HWAVEOUT hwo) {
+    auto& s = st();
+    const MMRESULT res = s.restart.stdcall<MMRESULT>(hwo);
+    if (res == MMSYSERR_NOERROR && hwo) {
+        if (EventBus* bus = s.bus.load(std::memory_order_acquire)) {
+            bus->push(AudioEvent{.kind = AudioEvent::Kind::Resume, .source_id = handle_to_id(hwo)});
+        }
+    }
+    return res;
+}
+
 MMRESULT WINAPI hk_waveOutReset(HWAVEOUT hwo) {
     auto& s = st();
     if (EventBus* bus = s.bus.load(std::memory_order_acquire); bus && hwo) {
@@ -126,6 +150,8 @@ std::expected<void, std::string> WaveOutSensor::init() {
 
     auto* p_open = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutOpen"));
     auto* p_write = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutWrite"));
+    auto* p_pause = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutPause"));
+    auto* p_restart = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutRestart"));
     auto* p_reset = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutReset"));
     auto* p_close = reinterpret_cast<void*>(GetProcAddress(mod, "waveOutClose"));
     if (!p_open || !p_write) {
@@ -140,6 +166,8 @@ std::expected<void, std::string> WaveOutSensor::init() {
         s.open = {};
         return std::unexpected("failed to hook waveOutOpen/waveOutWrite");
     }
+    if (p_pause) install_inline_hook(s.pause, p_pause, reinterpret_cast<void*>(&hk_waveOutPause));
+    if (p_restart) install_inline_hook(s.restart, p_restart, reinterpret_cast<void*>(&hk_waveOutRestart));
     if (p_reset) install_inline_hook(s.reset, p_reset, reinterpret_cast<void*>(&hk_waveOutReset));
     if (p_close) install_inline_hook(s.close, p_close, reinterpret_cast<void*>(&hk_waveOutClose));
 
@@ -152,6 +180,8 @@ void WaveOutSensor::shutdown() {
     s.bus.store(nullptr, std::memory_order_release);
     s.close = {};
     s.reset = {};
+    s.restart = {};
+    s.pause = {};
     s.write = {};
     s.open = {};
     std::scoped_lock lock(s.mtx);

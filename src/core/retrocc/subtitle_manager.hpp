@@ -28,7 +28,10 @@ public:
                    std::chrono::milliseconds ttl = std::chrono::seconds(3),
                    std::uint64_t source_id = 0,
                    float distance_alpha = 1.0f,
-                   std::chrono::milliseconds speech_dur = std::chrono::milliseconds{0});
+                   std::chrono::milliseconds speech_dur = std::chrono::milliseconds{0},
+                   std::optional<SubtitleLayer> layer = std::nullopt,
+                   std::string_view cooldown_group = {},
+                   bool offscreen = false);
     void push_hud(std::string text, std::chrono::milliseconds ttl = std::chrono::milliseconds(2600));
     void clear_gameplay_lines();
 
@@ -58,12 +61,16 @@ private:
         std::string speaker;
         std::string text;
         int priority{0};
+        SubtitleLayer layer{SubtitleLayer::Dialogue};
         std::uint64_t source_id{0};
         std::uint64_t play_seq{0};
         float distance_alpha{1.0f};
+        bool offscreen{false};
         std::chrono::steady_clock::time_point shown_at;
         std::chrono::steady_clock::time_point expires;
         std::chrono::steady_clock::time_point speech_end;
+        bool paused{false};
+        std::chrono::steady_clock::time_point paused_at{};
     };
 
     struct HudEntry {
@@ -76,12 +83,14 @@ private:
     struct ActiveCueTrack {
         std::string default_speaker;
         int priority{0};
+        SubtitleLayer layer{SubtitleLayer::Dialogue};
         std::uint64_t source_id{0};
         std::uint64_t play_seq{0};
         float distance_alpha{1.0f};
+        bool offscreen{false};
         std::uint32_t crc32{0};
         std::string sfx_define;
-        std::chrono::steady_clock::time_point started_at;
+        PlaybackClock clock{};
         std::chrono::milliseconds max_end{};
         std::vector<SrtPlayer::Cue> cues;
     };
@@ -93,6 +102,7 @@ private:
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> hud_seen_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> line_seen_;
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> speaker_seen_;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point> group_seen_;
     std::unordered_map<std::uint32_t, std::chrono::steady_clock::time_point> crc_seen_;
     std::unordered_set<std::uint32_t> logged_unmatched_crcs_;
     std::deque<RecentAudio> recent_audio_;

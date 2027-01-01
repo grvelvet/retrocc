@@ -121,7 +121,42 @@ std::vector<SrtPlayer::Cue> SrtPlayer::load_srt(const std::filesystem::path& pat
     return cues;
 }
 
+void SrtPlayer::apply_speaker_memory(std::vector<Cue>& cues, std::string_view default_speaker,
+                                     std::chrono::milliseconds pause_reset) {
+    std::string last_speaker;
+    std::chrono::milliseconds last_end{};
+    bool has_last = false;
+
+    for (auto& cue : cues) {
+        if (has_last && (cue.start - last_end) > pause_reset) {
+            last_speaker.clear();
+        }
+        for (auto& ln : cue.lines) {
+            if (ln.speaker == "CC") {
+                last_speaker.clear();
+                continue;
+            }
+            std::string logical = ln.speaker;
+            if (logical.empty()) {
+                if (!default_speaker.empty()) logical = std::string(default_speaker);
+                else if (!last_speaker.empty()) logical = last_speaker;
+            }
+            if (logical.empty()) continue;
+
+            if (logical == last_speaker) {
+                ln.speaker.clear();
+            } else {
+                ln.speaker = logical;
+                last_speaker = std::move(logical);
+            }
+        }
+        last_end = cue.end;
+        has_last = true;
+    }
+}
+
 void SrtPlayer::on_media(const MediaEvent& ev, const Dictionary* dict) {
+    const auto now = std::chrono::steady_clock::now();
     switch (ev.kind) {
     case MediaEvent::Kind::Open: {
         auto cues = load_srt(ev.srt_path, dict);
@@ -133,32 +168,46 @@ void SrtPlayer::on_media(const MediaEvent& ev, const Dictionary* dict) {
             cues_.clear();
             return;
         }
+        apply_speaker_memory(cues);
         std::chrono::milliseconds max_e{};
         for (const auto& c : cues) max_e = std::max(max_e, c.end);
         active_ = true;
         synced_to_audio_ = false;
         media_name_ = ev.name;
-        started_at_ = std::chrono::steady_clock::now();
+        clock_.start(now);
+        if (ev.playback_ms >= 0) clock_.sync_position(now, ev.playback_ms);
         max_end_ = max_e;
         cues_ = std::move(cues);
         break;
     }
     case MediaEvent::Kind::SyncAudio: {
         if (active_ && !synced_to_audio_) {
-            const auto now = std::chrono::steady_clock::now();
-            const auto lag_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - started_at_).count();
-            started_at_ = now;
+            const auto lag_ms = clock_.elapsed(now).count();
+            clock_.start(now);
+            if (ev.playback_ms >= 0) clock_.sync_position(now, ev.playback_ms);
             synced_to_audio_ = true;
             log("srt_player: audio sync '{}' (+{} ms)", media_name_, lag_ms);
         }
         break;
     }
+    case MediaEvent::Kind::Pause: {
+        if (active_) clock_.pause(now, ev.playback_ms);
+        break;
+    }
+    case MediaEvent::Kind::Resume: {
+        if (active_) clock_.resume(now, ev.playback_ms);
+        break;
+    }
+    case MediaEvent::Kind::Position: {
+        if (active_ && ev.playback_ms >= 0) clock_.sync_position(now, ev.playback_ms);
+        break;
+    }
     case MediaEvent::Kind::Close: {
         if (active_) {
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - started_at_);
+            const auto elapsed = clock_.elapsed(now);
             log("srt_player: stopped '{}' at {:.2f}s", media_name_, elapsed.count() / 1000.0);
             active_ = false;
+            clock_ = {};
             cues_.clear();
         }
         break;
@@ -170,11 +219,12 @@ void SrtPlayer::update(std::vector<SubtitleLine>& out_lines) {
     out_lines.clear();
     if (!active_) return;
 
-    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started_at_);
-    if (elapsed > max_end_ + std::chrono::seconds(1)) {
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed = clock_.elapsed(now);
+    if (!clock_.paused && elapsed > max_end_ + std::chrono::seconds(1)) {
         log("srt_player: finished '{}' at {:.2f}s", media_name_, elapsed.count() / 1000.0);
         active_ = false;
+        clock_ = {};
         cues_.clear();
         return;
     }
@@ -185,7 +235,7 @@ void SrtPlayer::update(std::vector<SubtitleLine>& out_lines) {
             const float rem_ms = static_cast<float>((cue.end - elapsed).count());
             const auto anim = compute_subtitle_anim(age_ms, rem_ms);
             for (const auto& ln : cue.lines) {
-                out_lines.push_back({ln.speaker, ln.text, anim.alpha, anim.slide});
+                out_lines.push_back({ln.speaker, ln.text, anim.alpha, anim.slide, ln.layer});
             }
         }
     }

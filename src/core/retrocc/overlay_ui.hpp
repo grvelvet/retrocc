@@ -81,10 +81,14 @@ private:
     ImFont* font_regular_{};
     ImFont* font_bold_{};
     ImFont* font_italic_{};
+    bool faux_bold_{false};
+    bool faux_italic_{false};
 
     ImFont* retro_regular_{};
     ImFont* retro_bold_{};
     ImFont* retro_italic_{};
+    bool retro_faux_bold_{false};
+    bool retro_faux_italic_{false};
     ImFont* ui_font_{};
 
     bool prev_f10_down_{false};

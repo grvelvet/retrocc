@@ -251,8 +251,19 @@ void draw_retro_banner(ImDrawList* dl, float center_x, float y0, float y1, float
     }
 }
 
+void apply_faux_italic_shear(ImDrawList* dl, int v0, int v1) noexcept {
+    constexpr float kItalicShear = 0.20f;
+    ImDrawVert* const vtx = dl->VtxBuffer.Data;
+    for (int i = v0; i + 3 < v1; i += 4) {
+        const float max_y = std::max({vtx[i].pos.y, vtx[i + 1].pos.y, vtx[i + 2].pos.y, vtx[i + 3].pos.y});
+        for (int k = 0; k < 4; ++k) {
+            vtx[i + k].pos.x += (max_y - vtx[i + k].pos.y) * kItalicShear;
+        }
+    }
+}
+
 void draw_modern_text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImVec4 color,
-                      std::string_view text, float wrap_w) {
+                      std::string_view text, float wrap_w, TextStyle style) {
     if (text.empty() || color.w <= 0.005f) return;
     const char* b = text.data();
     const char* e = b + text.size();
@@ -262,13 +273,22 @@ void draw_modern_text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImVe
     const ImU32 rim = ImGui::ColorConvertFloat4ToU32({0.0f, 0.0f, 0.0f, 0.90f * a});
     const ImU32 fg = ImGui::ColorConvertFloat4ToU32(color);
 
+    const int all_v0 = dl->VtxBuffer.Size;
     dl->AddText(font, size, {pos.x + 2.0f, pos.y + 2.0f}, drop, b, e, wrap_w);
+    if (style.faux_bold) dl->AddText(font, size, {pos.x + 3.0f, pos.y + 2.0f}, drop, b, e, wrap_w);
     for (const ImVec2& off : kRimOffsets) {
         dl->AddText(font, size, {pos.x + off.x, pos.y + off.y}, rim, b, e, wrap_w);
+        if (style.faux_bold) dl->AddText(font, size, {pos.x + off.x + 1.0f, pos.y + off.y}, rim, b, e, wrap_w);
     }
     const int v0 = dl->VtxBuffer.Size;
     dl->AddText(font, size, pos, fg, b, e, wrap_w);
+    if (style.faux_bold) {
+        dl->AddText(font, size, {pos.x + 1.0f, pos.y}, fg, b, e, wrap_w);
+    }
     const int v1 = dl->VtxBuffer.Size;
+    if (style.faux_italic && v1 > all_v0) {
+        apply_faux_italic_shear(dl, all_v0, v1);
+    }
 
     if (config().text_weathering && v1 > v0) {
         ImDrawVert* const vtx = dl->VtxBuffer.Data;
@@ -311,7 +331,7 @@ void draw_modern_text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImVe
 }
 
 void emit_scaled_pass(ImDrawList* dl, ImFont* font, ImVec2 origin, float px_scale, ImU32 col_top, ImU32 col_bot,
-                      const char* b, const char* e, float unscaled_wrap_w) {
+                      const char* b, const char* e, float unscaled_wrap_w, bool faux_italic) {
     const int v0 = dl->VtxBuffer.Size;
     dl->AddText(font, kRetroBasePx, origin, col_top, b, e, unscaled_wrap_w);
     const int v1 = dl->VtxBuffer.Size;
@@ -320,6 +340,9 @@ void emit_scaled_pass(ImDrawList* dl, ImFont* font, ImVec2 origin, float px_scal
     for (int i = v0; i < v1; ++i) {
         vtx[i].pos.x = std::round(origin.x + (vtx[i].pos.x - origin.x) * px_scale);
         vtx[i].pos.y = std::round(origin.y + (vtx[i].pos.y - origin.y) * px_scale);
+    }
+    if (faux_italic && v1 > v0) {
+        apply_faux_italic_shear(dl, v0, v1);
     }
     if (col_top != col_bot) {
         for (int i = v0; i + 3 < v1; i += 4) {
@@ -334,7 +357,7 @@ void emit_scaled_pass(ImDrawList* dl, ImFont* font, ImVec2 origin, float px_scal
 }
 
 void draw_retro_text(ImDrawList* dl, ImFont* font, float px_scale, ImVec2 pos, ImVec4 color,
-                     std::string_view text, float wrap_w) {
+                     std::string_view text, float wrap_w, TextStyle style) {
     if (text.empty() || color.w <= 0.005f) return;
     const char* b = text.data();
     const char* e = b + text.size();
@@ -358,11 +381,20 @@ void draw_retro_text(ImDrawList* dl, ImFont* font, float px_scale, ImVec2 pos, I
     const ImU32 col_top = ImGui::ColorConvertFloat4ToU32(hi);
     const ImU32 col_bot = ImGui::ColorConvertFloat4ToU32(lo);
 
-    emit_scaled_pass(dl, font, {pos.x + 2.0f * s, pos.y + 2.0f * s}, s, drop, drop, b, e, uw);
-    for (const ImVec2& off : kRimOffsets) {
-        emit_scaled_pass(dl, font, {pos.x + off.x * s, pos.y + off.y * s}, s, rim, rim, b, e, uw);
+    emit_scaled_pass(dl, font, {pos.x + 2.0f * s, pos.y + 2.0f * s}, s, drop, drop, b, e, uw, style.faux_italic);
+    if (style.faux_bold) {
+        emit_scaled_pass(dl, font, {pos.x + 3.0f * s, pos.y + 2.0f * s}, s, drop, drop, b, e, uw, style.faux_italic);
     }
-    emit_scaled_pass(dl, font, pos, s, col_top, col_bot, b, e, uw);
+    for (const ImVec2& off : kRimOffsets) {
+        emit_scaled_pass(dl, font, {pos.x + off.x * s, pos.y + off.y * s}, s, rim, rim, b, e, uw, style.faux_italic);
+        if (style.faux_bold) {
+            emit_scaled_pass(dl, font, {pos.x + (off.x + 1.0f) * s, pos.y + off.y * s}, s, rim, rim, b, e, uw, style.faux_italic);
+        }
+    }
+    emit_scaled_pass(dl, font, pos, s, col_top, col_bot, b, e, uw, style.faux_italic);
+    if (style.faux_bold) {
+        emit_scaled_pass(dl, font, {pos.x + s, pos.y}, s, col_top, col_bot, b, e, uw, style.faux_italic);
+    }
 }
 
 } // namespace
@@ -418,9 +450,9 @@ void draw_styled_banner(ImDrawList* dl, bool retro, float center_x, float y0, fl
 }
 
 void draw_styled_text(ImDrawList* dl, bool retro, ImFont* font, float font_px, float px_scale,
-                      ImVec2 pos, ImVec4 color, std::string_view text, float wrap_w) {
-    if (retro) draw_retro_text(dl, font, px_scale, pos, color, text, wrap_w);
-    else draw_modern_text(dl, font, font_px, pos, color, text, wrap_w);
+                      ImVec2 pos, ImVec4 color, std::string_view text, float wrap_w, TextStyle style) {
+    if (retro) draw_retro_text(dl, font, px_scale, pos, color, text, wrap_w, style);
+    else draw_modern_text(dl, font, font_px, pos, color, text, wrap_w, style);
 }
 
 } // namespace retrocc::overlay_detail

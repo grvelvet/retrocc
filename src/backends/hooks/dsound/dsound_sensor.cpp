@@ -248,8 +248,19 @@ ULONG WINAPI hk_Release(IDirectSoundBuffer* self) {
     auto& s = st();
     const ULONG ref = s.buf_release.stdcall<ULONG>(self);
     if (ref == 0) {
-        std::scoped_lock lock(s.mtx);
-        s.buffer_info.erase(self);
+        bool tracked = false;
+        {
+            std::scoped_lock lock(s.mtx);
+            tracked = (s.buffer_info.erase(self) > 0);
+        }
+        if (tracked) {
+            if (EventBus* bus = s.bus.load(std::memory_order_acquire)) {
+                bus->push(AudioEvent{
+                    .kind = AudioEvent::Kind::Stop,
+                    .source_id = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(self)),
+                });
+            }
+        }
     }
     return ref;
 }

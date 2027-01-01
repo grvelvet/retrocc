@@ -288,18 +288,18 @@ void test_subtitle_manager_dialogue_focus(const std::filesystem::path& dir) {
     assert(lines[0].speaker == "CC");
     assert(lines[1].text == "Сюжетная реплика");
 
-    // 2. While P7 is active (not fading), incoming P5 is blocked, but P6 (Alert) and CC are allowed.
+    // 2. While P7 is active (not fading), incoming P5 and P6 (bark_tactical) are blocked, while CC is allowed.
     mgr.on_audio(AudioEvent{.crc32 = 0xdddd0001}, dict); // P5 blocked
+    mgr.on_audio(AudioEvent{.crc32 = 0xdddd0002}, dict); // P6 blocked
     assert(mgr.active_lines().size() == 2);
 
-    mgr.on_audio(AudioEvent{.crc32 = 0xdddd0002}, dict); // P6 allowed
     mgr.on_audio(AudioEvent{.crc32 = 0xbbbb0001}, dict); // P1 CC allowed
-    assert(mgr.active_lines().size() == 4);
+    assert(mgr.active_lines().size() == 3);
 
-    // 3. Once P7 enters fade-out phase (via Stop), incoming P5 is no longer blocked.
+    // 3. Once P7 enters fade-out phase (via Stop), incoming P5/P6 are no longer blocked.
     mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Stop, .source_id = 77}, dict);
     mgr.on_audio(AudioEvent{.crc32 = 0xdddd0001}, dict); // P5 now allowed
-    assert(mgr.active_lines().size() == 5);
+    assert(mgr.active_lines().size() == 4);
 
     // 4. Dialogue focus stops blocking once speech_dur ends, even while ttl tail window keeps the line visible.
     SubtitleManager tail_mgr;
@@ -802,12 +802,22 @@ void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
         s4 << "not valid srt";
     }
     {
+        // Both 0x<crc32>.srt and {stem}.srt exist: CRC name must win.
+        std::ofstream s5a(ddir / "cues" / "PRIO_TEST.srt", std::ios::binary);
+        s5a << "1\n00:00:00,000 --> 00:00:01,500\nПо имени\n";
+        std::ofstream s5b(ddir / "cues" / "0xeeee0005.srt", std::ios::binary);
+        s5b << "1\n00:00:00,000 --> 00:00:01,500\nПо приоритету CRC\n";
+    }
+    {
         std::ofstream sub(ddir / "subtitles.tsv", std::ios::binary);
         sub << "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\tcues_file\n"
             << "eeee0001\t1\tLONG_RADIO\tGuard\t5.0\t7\tFallback\tЗапасной текст\t-\t-\n"
             << "eeee0002\t2\tNO_FILE_MATCH\tGuard\t5.0\t7\tFallback2\tЗапасной 2\t-\t-\n"
             << "eeee0003\t3\tCOL10_TEST\tHero\t5.0\t7\tFallback3\tЗапасной 3\t-\tcustom_sidecar.srt\n"
-            << "eeee0004\t4\tEMPTY_BAD\tGuard\t5.0\t7\tFallback4\tФоллбэк при битом SRT\t-\t-\n";
+            << "eeee0004\t4\tEMPTY_BAD\tGuard\t5.0\t7\tFallback4\tФоллбэк при битом SRT\t-\t-\n"
+            << "eeee0005\t5\tPRIO_TEST\tGuard\t5.0\t7\tFallback5\tЗапасной 5\t-\t-\n"
+            << "eeee0006\t6\tAUTOPAGE_DUR\tGuard\t9.0\t7\tLong text.\tПервое длинное предложение. Второе длинное предложение.\t-\t-\n"
+            << "eeee0007\t7\tAUTOPAGE_WRAP\tGuard\t3.0\t7\tLong wrap.\tЭто первое достаточно длинное предложение для переноса. А это второе достаточно длинное предложение для переноса.\t-\t-\n";
     }
 
     Dictionary dict;
@@ -815,6 +825,7 @@ void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
     expect(!dict.find_sound(0xeeee0001)->cues_path.empty(), "resolves cues/<sfx_define>.srt");
     expect(!dict.find_sound(0xeeee0002)->cues_path.empty(), "resolves cues/0x<crc32>.srt");
     expect(!dict.find_sound(0xeeee0003)->cues_path.empty(), "resolves optional column 10 cues_file");
+    expect(dict.find_sound(0xeeee0005)->cues_path.filename() == "0xeeee0005.srt", "0x<crc32>.srt takes precedence over {stem}.srt");
 
     SubtitleManager mgr;
     mutable_config().clear_on_audio_stop = true;
@@ -858,6 +869,243 @@ void test_sidecar_cues_srt(const std::filesystem::path& base_dir) {
     lines = mgr.active_lines();
     expect(lines.size() == 1 && lines[0].text == "Фоллбэк при битом SRT",
            "malformed sidecar falls back to static TSV text");
+
+    // Auto-paging fallback by duration (> 8s) and by max_wrapped_lines budget (no .srt file).
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0006, .source_id = 103}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Первое длинное предложение.",
+           "auto-paging splits >8s multi-sentence line without .srt");
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Stop, .source_id = 103}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(360));
+    expect(mgr.active_lines().empty(), "Stop clears auto-paged cue track");
+
+    const int saved_wrap = config().max_wrapped_lines;
+    mutable_config().max_wrapped_lines = 2;
+    mgr.clear_gameplay_lines();
+    mgr.on_audio(AudioEvent{.crc32 = 0xeeee0007, .source_id = 104}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Это первое достаточно длинное предложение для переноса.",
+           "auto-paging triggers when text exceeds max_wrapped_lines budget");
+    mutable_config().max_wrapped_lines = saved_wrap;
+}
+
+void test_stage1_layers_cooldown_groups_and_memory(const std::filesystem::path& base_dir) {
+    const auto ddir = base_dir / "stage1_layers";
+    std::filesystem::remove_all(ddir);
+    std::filesystem::create_directories(ddir / "cues");
+
+    {
+        std::ofstream sp(ddir / "speakers.tsv", std::ios::binary);
+        sp << "speaker_id\tdisplay_label\tcolor_hex\n"
+           << "GuardA\tОхранник А\t#E8C468\n"
+           << "GuardB\tОхранник Б\t#E8C468\n"
+           << "GuardC\tОхранник В\t#E8C468\n"
+           << "RadioOp\tСвязист\t#7FA6C9\n";
+    }
+    {
+        std::ofstream s1(ddir / "cues" / "0xf1000010.srt", std::ios::binary);
+        s1 << "1\n00:00:00,000 --> 00:00:00,200\nСвязист: Первая часть.\n\n"
+           << "2\n00:00:00,260 --> 00:00:00,500\nСвязист: Вторая часть.\n\n"
+           << "3\n00:00:03,800 --> 00:00:04,500\nСвязист: После паузы.\n";
+    }
+    {
+        std::ofstream s2(ddir / "cues" / "0xf1000011.srt", std::ios::binary);
+        s2 << "1\n00:00:00,000 --> 00:00:03,000\nОхранник А: Боевой трек!\n";
+    }
+    {
+        std::ofstream sub(ddir / "subtitles.tsv", std::ios::binary);
+        sub << "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\tcues_file\tlayer\tcooldown_group\n"
+            << "f1000001\t1\tBARK_P5_A\tGuardA\t2.0\t5\tAttack 1\tВ атаку!\t-\t-\tbark_tactical\tcombat_attack\n"
+            << "f1000002\t2\tBARK_P4_B\tGuardB\t2.0\t4\tAttack 2\tБей его!\t-\t-\tbark_taunt\tcombat_attack\n"
+            << "f1000003\t3\tBARK_OTHER_B\tGuardB\t2.0\t5\tSearch\tИщу цель.\t-\t-\tbark_tactical\tguard_search\n"
+            << "f1000004\t4\tBARK_OTHER_C\tGuardC\t2.0\t5\tFlank\tОбхожу с фланга!\t-\t-\tbark_tactical\tguard_flank\n"
+            << "f1000005\t5\tRADIO_1\tRadioOp\t3.0\t5\tRadio msg\tПриём, слышишь?\t-\t-\tradio\t-\n"
+            << "f1000010\t10\tMONO_MEM\tRadioOp\t5.0\t8\tMono\tМонолог\t-\t-\tradio\t-\n"
+            << "f1000011\t11\tBARK_CUE\tGuardA\t3.0\t6\tBark cue\tБоевой трек!\t-\t-\tbark_tactical\t-\n";
+    }
+
+    Dictionary dict;
+    expect(dict.load(ddir).has_value(), "stage1 dictionary loads");
+    const auto e1 = dict.find_sound(0xf1000001u);
+    const auto e5 = dict.find_sound(0xf1000005u);
+    expect(e1 && e1->layer == SubtitleLayer::BarkTactical && e1->cooldown_group == "combat_attack",
+           "layer and cooldown_group parsed by header");
+    expect(e5 && e5->layer == SubtitleLayer::Radio && e5->cooldown_group.empty(),
+           "radio layer parsed and '-' cooldown_group normalized to empty");
+
+    // 1. enable_enemies gates bark_* regardless of priority (prio=5 / prio=4).
+    SubtitleManager mgr;
+    mutable_config().enable_enemies = false;
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000001u}, dict);
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000002u}, dict);
+    expect(mgr.active_lines().empty(), "enable_enemies=false blocks prio=5/4 bark layers");
+    mutable_config().enable_enemies = true;
+
+    // 2. cooldown_group suppresses different speaker/text in same group.
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000001u}, dict);
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000002u}, dict); // same combat_attack group
+    expect(mgr.active_lines().size() == 1, "cooldown_group blocks variation in same group");
+
+    // 3. Max 2 simultaneously visible barks even from 3 distinct speakers/groups.
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000003u}, dict); // GuardB, guard_search -> allowed (2)
+    mgr.on_audio(AudioEvent{.crc32 = 0xf1000004u}, dict); // GuardC, guard_flank -> evicts oldest bark, still 2
+    auto lines = mgr.active_lines();
+    expect(lines.size() == 2, "simultaneous visible barks capped at 2");
+
+    // 4. Radio layer (even at prio=5) preempts both entries_ and cue_tracks_ below dialogue.
+    SubtitleManager focus_mgr;
+    focus_mgr.on_audio(AudioEvent{.crc32 = 0xf1000011u, .source_id = 500}, dict); // prio=6 bark cue track
+    expect(focus_mgr.active_lines().size() == 1, "bark cue track active");
+    focus_mgr.on_audio(AudioEvent{.crc32 = 0xf1000005u, .source_id = 501}, dict); // radio layer
+    std::this_thread::sleep_for(std::chrono::milliseconds(360));
+    lines = focus_mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].layer == SubtitleLayer::Radio,
+           "radio preempts prio=6 bark cue track");
+
+    // 5. cue_tracks_ counted within max_lines limit in active_lines().
+    SubtitleManager cap_mgr;
+    const int saved_max = config().max_lines;
+    mutable_config().max_lines = 2;
+    cap_mgr.push_line("A", "Line 1", 8, std::chrono::seconds(5));
+    cap_mgr.push_line("B", "Line 2", 8, std::chrono::seconds(5));
+    cap_mgr.on_audio(AudioEvent{.crc32 = 0xf1000010u, .source_id = 600}, dict);
+    expect(cap_mgr.active_lines().size() == 2, "active_lines caps combined entries + cue_tracks to max_lines");
+    mutable_config().max_lines = saved_max;
+
+    // 6. Cross-cue speaker memory suppresses repeated speaker within <=3s and restores after >3s.
+    auto cues = SrtPlayer::load_srt(ddir / "cues" / "0xf1000010.srt", &dict);
+    SrtPlayer::apply_speaker_memory(cues, "RadioOp");
+    expect(cues.size() == 3, "loaded 3 cues");
+    expect(cues[0].lines[0].speaker == "RadioOp", "cue 1 shows speaker");
+    expect(cues[1].lines[0].speaker.empty(), "cue 2 suppresses repeated speaker within 3s");
+    expect(cues[2].lines[0].speaker == "RadioOp", "cue 3 restores speaker after >3s pause");
+}
+
+void test_stage2_cursor_pause_and_ghost_cues(const std::filesystem::path& base_dir) {
+    const auto ddir = base_dir / "stage2_cursor";
+    std::filesystem::remove_all(ddir);
+    std::filesystem::create_directories(ddir / "cues");
+    std::filesystem::create_directories(ddir / "movies");
+
+    {
+        std::ofstream sp(ddir / "speakers.tsv", std::ios::binary);
+        sp << "speaker_id\tdisplay_label\tcolor_hex\n"
+           << "Hero\tHero\t#E8C468\n";
+    }
+    {
+        std::ofstream s1(ddir / "cues" / "0xf2000001.srt", std::ios::binary);
+        s1 << "1\n00:00:00,000 --> 00:00:00,400\nHero: Cue One\n\n"
+           << "2\n00:00:02,000 --> 00:00:03,000\nHero: Cue Two\n";
+    }
+    {
+        std::ofstream m1(ddir / "movies" / "cut.srt", std::ios::binary);
+        m1 << "1\n00:00:00,000 --> 00:00:00,400\nHero: Movie One\n\n"
+           << "2\n00:00:02,000 --> 00:00:03,000\nHero: Movie Two\n";
+    }
+    {
+        std::ofstream sub(ddir / "subtitles.tsv", std::ios::binary);
+        sub << "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\n"
+            << "f2000001\t1\tCURSOR_TEST\tHero\t3.0\t8\tOne Two\tCue One Cue Two\n";
+    }
+
+    Dictionary dict;
+    expect(dict.load(ddir).has_value(), "stage2 dict loads");
+
+    // 1. ActiveCueTrack: Pause freezes timer so cue 1 does not expire while paused; Position jumps to cue 2.
+    SubtitleManager mgr;
+    mutable_config().clear_on_audio_stop = true;
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Play, .crc32 = 0xf2000001u, .source_id = 700}, dict);
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Pause, .source_id = 700}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    auto lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Cue One", "paused ActiveCueTrack stays frozen on Cue One");
+
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Resume, .source_id = 700, .playback_ms = 2200}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Cue Two", "Resume with playback_ms drives ActiveCueTrack to Cue Two");
+
+    // Position event drives cursor directly even without pause/resume.
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Position, .source_id = 700, .playback_ms = 100}, dict);
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Cue One", "Position event synchronizes ActiveCueTrack cursor");
+
+    // Pause + Stop clears ghost cue cleanly instead of staying frozen.
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Pause, .source_id = 700}, dict);
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Stop, .source_id = 700}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(360));
+    expect(mgr.active_lines().empty(), "Stop clears paused ActiveCueTrack without ghost cue");
+
+    // 2. Regular Entry pauses and resumes cleanly without expiring during pause.
+    mgr.push_line("Hero", "Short line", 8, std::chrono::milliseconds(250), 701);
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Pause, .source_id = 701}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(320));
+    lines = mgr.active_lines();
+    expect(lines.size() == 1 && lines[0].text == "Short line", "paused regular Entry does not expire");
+    mgr.on_audio(AudioEvent{.kind = AudioEvent::Kind::Resume, .source_id = 701}, dict);
+    std::this_thread::sleep_for(std::chrono::milliseconds(320));
+    expect(mgr.active_lines().empty(), "resumed regular Entry expires normally");
+
+    // 3. SrtPlayer supports Pause, Resume, and Position cursor.
+    SrtPlayer srt;
+    srt.on_media(MediaEvent{.kind = MediaEvent::Kind::Open, .name = "cut", .srt_path = ddir / "movies" / "cut.srt"}, &dict);
+    srt.on_media(MediaEvent{.kind = MediaEvent::Kind::Pause}, &dict);
+    expect(srt.is_paused(), "SrtPlayer enters paused state");
+    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    std::vector<SubtitleLine> out;
+    srt.update(out);
+    expect(out.size() == 1 && out[0].text == "Movie One", "paused SrtPlayer freezes on Movie One");
+
+    srt.on_media(MediaEvent{.kind = MediaEvent::Kind::Resume, .playback_ms = 2300}, &dict);
+    expect(!srt.is_paused(), "SrtPlayer resumes");
+    srt.update(out);
+    expect(out.size() == 1 && out[0].text == "Movie Two", "SrtPlayer follows audio cursor to Movie Two");
+}
+
+void test_stage3_dynamic_wrap_and_offscreen(const std::filesystem::path& base_dir) {
+    const auto ddir = base_dir / "stage3_wrap";
+    std::filesystem::remove_all(ddir);
+    std::filesystem::create_directories(ddir);
+    {
+        std::ofstream sub(ddir / "subtitles.tsv", std::ios::binary);
+        sub << "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\n"
+            << "f3000001\t1\tMED_LINE\tGuard\t3.0\t8\tSentence one here. Sentence two here.\tПервое предложение здесь довольно заметное. Второе предложение здесь для проверки.\n";
+    }
+    Dictionary dict;
+    expect(dict.load(ddir).has_value(), "stage3 dict loads");
+
+    const int saved_wrap = config().max_wrapped_lines;
+    const float saved_width = config().banner_max_width;
+    const float saved_scale = config().font_scale;
+
+    // Wide banner + small font -> 80-char text fits in 2 lines without auto-paging.
+    mutable_config().max_wrapped_lines = 2;
+    mutable_config().banner_max_width = 1.50f;
+    mutable_config().font_scale = 0.8f;
+    {
+        SubtitleManager mgr;
+        mgr.on_audio(AudioEvent{.crc32 = 0xf3000001u, .is_relative = false, .pan = 0.8f}, dict);
+        const auto lines = mgr.active_lines();
+        expect(lines.size() == 1 && lines[0].text.find("Второе предложение") != std::string::npos,
+               "wide banner + small font does not auto-page 80-char text");
+        expect(lines[0].offscreen, "3D panned voice sets offscreen flag");
+    }
+
+    // Narrow banner + large font -> same 80-char text exceeds 2-line budget and auto-pages.
+    mutable_config().banner_max_width = 0.60f;
+    mutable_config().font_scale = 1.5f;
+    {
+        SubtitleManager mgr;
+        mgr.on_audio(AudioEvent{.crc32 = 0xf3000001u, .is_relative = true}, dict);
+        const auto lines = mgr.active_lines();
+        expect(lines.size() == 1 && lines[0].text == "Первое предложение здесь довольно заметное.",
+               "narrow banner + large font triggers auto-paging");
+        expect(!lines[0].offscreen, "relative voice is not marked offscreen");
+    }
+
+    mutable_config().max_wrapped_lines = saved_wrap;
+    mutable_config().banner_max_width = saved_width;
+    mutable_config().font_scale = saved_scale;
 }
 
 } // namespace
@@ -879,6 +1127,9 @@ int main() {
     test_profile_host_shutdown_hooks();
     test_core_hardening_fixes(dir);
     test_sidecar_cues_srt(dir);
+    test_stage1_layers_cooldown_groups_and_memory(dir);
+    test_stage2_cursor_pause_and_ghost_cues(dir);
+    test_stage3_dynamic_wrap_and_offscreen(dir);
     std::filesystem::remove_all(dir);
     std::cout << "All RetroCC core tests passed.\n";
     return 0;

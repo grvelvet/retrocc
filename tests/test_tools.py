@@ -119,9 +119,16 @@ class TestTsvValidate(unittest.TestCase):
             out = buf.getvalue()
             self.assertIn("long clip", out)
             self.assertIn("glossary mismatch", out)
-            self.assertIn("high reading speed", out)
+            self.assertNotIn("high reading speed", out)
             self.assertIn("placeholder", out)
             self.assertIn("mixed informal/formal", out)
+
+            buf_cps = io.StringIO()
+            with redirect_stdout(buf_cps):
+                self.assertEqual(
+                    tsv_validate.validate(tsv, spk, glossary_path=glossary, max_cps=22.0, strict_qa=False), 0
+                )
+            self.assertIn("high reading speed", buf_cps.getvalue())
 
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(tsv_validate.validate(tsv, spk, glossary_path=glossary, strict_qa=True), 1)
@@ -169,7 +176,110 @@ class TestTsvValidate(unittest.TestCase):
             self.assertNotIn("text_ru differs from cues", out5)
             self.assertNotIn("inline speaker switch", out5)
             self.assertIn("Новый текст.", tsv2.read_text(encoding="utf-8"))
-            self.assertIn("Long clips (>= 10.0s): 1 / 3 (33.3%), with cues: 1", buf2.getvalue())
+            self.assertIn("Long clips (>= 9.5s): 1 / 3 (33.3%), with cues: 1", buf2.getvalue())
+
+            # Preflight pack checks: non-canonical/orphan cues, overlapping/slow/long cues,
+            # unsplit substring splice, translation ratio anomaly, and speaker self-address conflict.
+            pf_dir = d / "preflight"
+            (pf_dir / "cues").mkdir(parents=True)
+            pf_spk = pf_dir / "speakers.tsv"
+            pf_spk.write_text("speaker_id\tdisplay_label\tcolor_hex\nJack\tДжек\t#7EC8E3\nDoyle\tДойл\t#82E0AA\n", encoding="utf-8")
+            pf_tsv = pf_dir / "subtitles.tsv"
+            pf_tsv.write_text(
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\n"
+                "aaaa0001\t0\tpart_a.wav\tDoyle\t4.00\t8\tThis is a distinct long sentence for splice testing here.\tКороткий.\t0123456789abcdef\n"
+                "aaaa0002\t0\tspliced.wav\tJack\t12.00\t8\tHello there. This is a distinct long sentence for splice testing here.\tДжек, это короткая склейка.\t0123456789abcdef\n"
+                "aaaa0003\t0\tbad_cue.wav\tDoyle\t10.00\t8\tBad cue file test line.\tТестовая строка с плохим файлом таймкодов.\t0123456789abcdef\n"
+                "aaaa0004\t0\tmulti.wav\tDoyle\t6.50\t8\tAre you ready yet? Yes I am coming right now.\tТы уже готов? Да, сейчас иду.\t0123456789abcdef\n",
+                encoding="utf-8",
+            )
+            (pf_dir / "cues" / "orphan_name.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:01,000\nTest\n", encoding="utf-8"
+            )
+            (pf_dir / "cues" / "0xaaaa0003.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:09,500\nDoyle: " + ("А" * 140) + "\n\n"
+                "2\n00:00:09,000 --> 00:00:10,000\nDoyle: Перекрытие\n",
+                encoding="utf-8",
+            )
+            pbuf = io.StringIO()
+            with redirect_stdout(pbuf):
+                rc = tsv_validate.validate(pf_tsv, pf_spk, strict_qa=True)
+            pout = pbuf.getvalue()
+            self.assertEqual(rc, 1)
+            self.assertIn("non-canonical filename", pout)
+            self.assertIn("orphan file", pout)
+            self.assertIn("overlapping cue", pout)
+            self.assertIn("too long", pout)
+            self.assertIn("too slow", pout)
+            self.assertIn("unsplit substring splice", pout)
+            self.assertIn("translation length ratio", pout)
+            self.assertIn("possible speaker conflict", pout)
+            self.assertIn("possible multi-speaker clip", pout)
+
+    def test_stage4_strict_qa_checks_and_glossary_autodiscovery(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            prof = Path(td) / "demo_game"
+            lang_dir = prof / "assets" / "retrocc" / "lang" / "ru"
+            (lang_dir / "cues").mkdir(parents=True)
+            (lang_dir / "movies").mkdir(parents=True)
+
+            # Profile-root glossary auto-discovery
+            (prof / "glossary.tsv").write_text("source\ttarget\nmercenary\tнаёмник\n", encoding="utf-8")
+            spk = lang_dir / "speakers.tsv"
+            spk.write_text("speaker_id\tdisplay_label\tcolor_hex\nHero\tГерой\t#F2EDE4\n", encoding="utf-8")
+
+            tsv = lang_dir / "subtitles.tsv"
+            # Includes UTF-8 BOM, CRLF, valid/invalid layers, Whisper hallucinations, bracket annotation,
+            # single-cue <=5.5s sidecar, and duplicate speaker in cues/*.srt & movies/*.srt.
+            content = (
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tfingerprint\tcues_file\tlayer\tcooldown_group\r\n"
+                "aaaa1001\t0\ta1.wav\tHero\t4.00\t8\tWatch out mercenary!\tОсторожно, солдат! (кашляет)\t-\t-\tdialogue\t-\r\n"
+                "aaaa1002\t0\ta2.wav\tHero\t3.00\t5\tThank you for watching\tПодкаст и художественный вымысел.\t-\t-\tbark_taunt\tcombat_taunt\r\n"
+                "aaaa1003\t0\ta3.wav\tHero\t4.50\t8\tShort sidecar.\tКороткий сайдкар.\t-\t-\tdialogue\t-\r\n"
+                "aaaa1004\t0\ta4.wav\tHero\t10.00\t8\tFirst. Second.\tПервая фраза. Вторая фраза.\t-\t-\tradio\t-\r\n"
+            )
+            tsv.write_bytes(b"\xef\xbb\xbf" + content.encode("utf-8"))
+
+            (lang_dir / "cues" / "0xaaaa1003.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:04,200\nГерой: Короткий сайдкар.\n", encoding="utf-8"
+            )
+            (lang_dir / "cues" / "0xaaaa1004.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:04,000\nГерой: Первая фраза.\n\n"
+                "2\n00:00:04,500 --> 00:00:09,500\nГерой: Вторая фраза.\n",
+                encoding="utf-8",
+            )
+            (lang_dir / "movies" / "intro.srt").write_text(
+                "1\n00:00:00,000 --> 00:00:02,000\nГерой: Начало.\n\n"
+                "2\n00:00:02,500 --> 00:00:04,500\nГерой: Скрытые субтитры предоставлены каналом.\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = tsv_validate.validate(tsv, spk, strict_qa=True)
+            out = buf.getvalue()
+            self.assertEqual(rc, 1)
+            self.assertIn("UTF-8 BOM detected", out)
+            self.assertIn("CRLF/CR line endings detected", out)
+            self.assertIn("glossary mismatch 'mercenary'", out)
+            self.assertIn("bracket/paren annotation in non-CC speaker", out)
+            self.assertIn("Whisper hallucination", out)
+            self.assertIn("single-cue sidecar", out)
+            self.assertIn("cues '0xaaaa1004.srt' #2 repeats speaker", out)
+            self.assertIn("movies/intro.srt #2 repeats speaker", out)
+            self.assertIn("movies/intro.srt #2 contains Whisper hallucination", out)
+
+            # Invalid layer is a hard error even without strict_qa
+            bad_layer = lang_dir / "bad_layer.tsv"
+            bad_layer.write_text(
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\tlayer\n"
+                "bbbb1001\t0\tb1.wav\tHero\t2.00\t8\tHi\tПривет\tbogus_layer\n",
+                encoding="utf-8",
+            )
+            buf_bad = io.StringIO()
+            with redirect_stdout(buf_bad):
+                self.assertEqual(tsv_validate.validate(bad_layer, spk, strict_qa=False), 1)
+            self.assertIn("invalid layer 'bogus_layer'", buf_bad.getvalue())
 
 
 class TestSrtAlign(unittest.TestCase):
@@ -196,14 +306,90 @@ class TestSrtAlign(unittest.TestCase):
         )
         self.assertEqual(len(cues), len(chunks))
         self.assertTrue(cues[0].lines[0].startswith("Doyle: "))
+        for c in cues[1:]:
+            self.assertFalse(c.lines[0].startswith("Doyle: "))
         for i in range(len(cues) - 1):
             self.assertLess(cues[i].end_ms, cues[i + 1].start_ms)
+
+    def test_extract_wav_16k_converts_8bit_and_align_clamps_audio_dur(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            # Build an 8-bit 8kHz stereo WAV (2.0 seconds)
+            sr = 8000
+            frames = sr * 2
+            pcm8 = bytes(
+                [int(128 + 90 * math.sin(2.0 * math.pi * 440.0 * i / sr)) for i in range(frames) for _ in range(2)]
+            )
+            wav8 = d / "voice8.wav"
+            with wave.open(str(wav8), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(1)
+                wf.setframerate(sr)
+                wf.writeframes(pcm8)
+
+            out_wav = srt_align.extract_wav_16k(wav8, d)
+            self.assertIsNotNone(out_wav)
+            assert out_wav is not None
+            self.assertNotEqual(out_wav, wav8)
+            with wave.open(str(out_wav), "rb") as wf:
+                self.assertEqual(wf.getnchannels(), 1)
+                self.assertEqual(wf.getsampwidth(), 2)
+                self.assertEqual(wf.getframerate(), 16000)
+            self.assertAlmostEqual(srt_align.wav_duration_ms(out_wav), 2000, delta=40)
+
+            # align_cues hard-clamps last_cue.end_ms to audio_dur_ms
+            cues = [
+                srt_align.Cue(0, 1500, ["First line."]),
+                srt_align.Cue(1600, 9000, ["Second line extending past audio."]),
+            ]
+            aligned, _ = srt_align.align_cues(
+                cues, offset_ms=0, min_ms=1000, max_ms=12000, cps=0.0, gap_ms=60,
+                tsv_durations={}, segments=[], snap_window_ms=2500, audio_dur_ms=2000,
+            )
+            self.assertLessEqual(aligned[-1].end_ms, 2000)
+
+            # cmd_cues uses decoded PCM duration (2.0s) instead of inflated TSV duration (15.0s)
+            lang_dir = d / "lang"
+            lang_dir.mkdir()
+            (lang_dir / "subtitles.tsv").write_text(
+                "crc32_u8\tsfx_id\tsfx_define\tspeaker\tduration_sec\tpriority\ttext_en\ttext_ru\n"
+                "11223344\t0\tvoice8.wav\tDoyle\t15.00\t8\t"
+                "First sentence is quite long here. Second sentence is also quite long here.\t"
+                "Первое достаточно длинное предложение. Второе достаточно длинное предложение.\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                rc = srt_align.cmd_cues(
+                    argparse.Namespace(
+                        audio_src=str(d),
+                        lang_dir=str(lang_dir),
+                        min_dur=9.0,
+                        max_chars=50,
+                        max_cue_sec=8.0,
+                        gap_ms=60,
+                        timestamps=None,
+                        overwrite=True,
+                    )
+                )
+            self.assertEqual(rc, 0)
+            gen = srt_align.load_srt(lang_dir / "cues" / "0x11223344.srt")
+            self.assertGreaterEqual(len(gen), 2)
+            self.assertLessEqual(gen[-1].end_ms, 2050)
+            self.assertTrue(gen[0].lines[0].startswith("Doyle: "))
+            self.assertFalse(gen[1].lines[0].startswith("Doyle: "))
 
     def test_cue_filename_prefers_crc(self) -> None:
         self.assertEqual(srt_align._cue_filename_for_row("696a4c7d", "lab/scene_A_1.wav"), "0x696a4c7d.srt")
         self.assertEqual(srt_align._cue_filename_for_row("1234abcd", "arch/unique_1.wav"), "0x1234abcd.srt")
         self.assertEqual(srt_align._cue_filename_for_row("00000000", "arch/unique_1.wav"), "unique_1.srt")
         self.assertEqual(srt_align._cue_filename_for_row("-", "arch/unique_1.wav"), "unique_1.srt")
+
+    def test_align_chunks_splits_over_max_cue_ms(self) -> None:
+        text = "First sentence lasts a while. Second sentence also takes time. Third sentence finishes."
+        cues = srt_align.align_chunks_to_audio([text], dur_ms=15000, segments=[], speaker="Guard", max_cue_ms=8000)
+        self.assertGreaterEqual(len(cues), 2)
+        for c in cues:
+            self.assertLessEqual(c.end_ms - c.start_ms, 8000)
 
 
 class TestPackager(unittest.TestCase):

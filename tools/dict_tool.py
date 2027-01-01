@@ -708,8 +708,9 @@ def cmd_check(args: argparse.Namespace) -> int:
         sub_path,
         spk_path if spk_path.exists() else None,
         glossary_path=glossary_path,
-        max_cps=getattr(args, "max_cps", 22.0),
-        long_sec=getattr(args, "long_sec", 10.0),
+        audio_src=getattr(args, "audio_src", None),
+        max_cps=getattr(args, "max_cps", 0.0),
+        long_sec=getattr(args, "long_sec", 9.5),
         strict_qa=bool(getattr(args, "strict_qa", False)),
     )
 
@@ -776,8 +777,9 @@ def main() -> int:
     p_chk.add_argument("dir", help="Language directory or path to subtitles.tsv")
     p_chk.add_argument("--speakers", type=Path, default=None, help="Optional speakers.tsv to validate speaker IDs")
     p_chk.add_argument("--glossary", type=Path, default=None, help="Optional 2-col TSV glossary (en_term<TAB>expected_ru)")
-    p_chk.add_argument("--max-cps", type=float, default=22.0, help="Warn if reading speed exceeds CPS (0 disables, default: 22)")
-    p_chk.add_argument("--long-sec", type=float, default=10.0, help="Warn if clip >= N sec has no cues/*.srt (default: 10)")
+    p_chk.add_argument("--max-cps", type=float, default=0.0, help="Warn if reading speed exceeds CPS (0 disables, default: 0)")
+    p_chk.add_argument("--long-sec", type=float, default=9.5, help="Warn if clip >= N sec has no cues/*.srt (default: 9.5)")
+    p_chk.add_argument("--audio-src", type=Path, default=None, help="Optional WAV folder or .zip/.pak archive to check real cue durations")
     p_chk.add_argument("--strict-qa", action="store_true", help="Exit non-zero on QA warnings as well as errors")
     p_chk.add_argument("--fix-priorities", action="store_true", help="Bump priority 3..5 -> 7 inside dialogue groups with priority >= 7")
     p_chk.add_argument("--sync-cues", action="store_true", help="Update text_ru in subtitles.tsv from sidecar cues/*.srt")
@@ -786,8 +788,9 @@ def main() -> int:
     p_cues = sub.add_parser("cues", help="Auto-generate sidecar cues/*.srt for long clips using real audio VAD or WhisperX JSON")
     p_cues.add_argument("audio_src", help="Folder with audio files or .zip/.pak/.crf/.pk3 archive")
     p_cues.add_argument("lang_dir", help="Target lang/<lang> directory containing subtitles.tsv")
-    p_cues.add_argument("--min-dur", type=float, default=10.0, help="Minimum clip duration in seconds (default: 10)")
+    p_cues.add_argument("--min-dur", type=float, default=9.0, help="Minimum clip duration in seconds (default: 9.0)")
     p_cues.add_argument("--max-chars", type=int, default=90, help="Target max characters per cue chunk (default: 90)")
+    p_cues.add_argument("--max-cue-sec", type=float, default=8.0, help="Max duration per generated cue in seconds (default: 8.0)")
     p_cues.add_argument("--gap-ms", type=int, default=60, help="Minimum gap between cues in ms (default: 60)")
     p_cues.add_argument("--timestamps", type=Path, default=None, help="Optional WhisperX JSON with real [start,end,text] segments")
     p_cues.add_argument("--overwrite", action="store_true", help="Overwrite existing cues/*.srt files")

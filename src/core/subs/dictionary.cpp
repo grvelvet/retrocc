@@ -9,9 +9,11 @@
 #include <format>
 #include <fstream>
 #include <ranges>
+#include <unordered_set>
 
 #include "retrocc/config.hpp"
 #include "retrocc/fingerprint.hpp"
+#include "retrocc/log.hpp"
 #include "retrocc/util.hpp"
 
 namespace retrocc {
@@ -70,6 +72,20 @@ std::filesystem::path resolve_cues_path(const std::filesystem::path& lang_dir,
         }
     }
     return {};
+}
+
+std::string path_utf8_name(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+bool is_canonical_crc_srt(std::string_view name) {
+    if (name.size() != 14 || !name.starts_with("0x") || !name.ends_with(".srt")) return false;
+    for (std::size_t i = 2; i < 10; ++i) {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
 }
 
 std::optional<std::uint32_t> parse_hex(std::string_view s) {
@@ -135,21 +151,51 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
     ui_.clear();
     speakers_.clear();
 
+    std::optional<std::size_t> col_fp;
+    std::optional<std::size_t> col_cues;
+    std::optional<std::size_t> col_layer;
+    std::optional<std::size_t> col_group;
+
     std::string line;
     bool first_sub = true;
-    if (std::getline(in, line)) strip_bom(line, first_sub); // header
+    if (std::getline(in, line)) {
+        strip_bom(line, first_sub); // header
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::size_t hi = 0;
+        for (auto part : line | std::views::split('\t')) {
+            std::string_view sv(part.begin(), part.end());
+            while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+            while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) sv.remove_suffix(1);
+            const std::string low = to_lower_ascii(sv);
+            if (low == "fingerprint") col_fp = hi;
+            else if (low == "cues_file" || low == "cues") col_cues = hi;
+            else if (low == "layer") col_layer = hi;
+            else if (low == "cooldown_group") col_group = hi;
+            ++hi;
+        }
+        auto claimed = [&](std::size_t idx) {
+            return col_fp == idx || col_cues == idx || col_layer == idx || col_group == idx;
+        };
+        if (!col_fp && !claimed(kFingerprint)) col_fp = kFingerprint;
+        if (!col_cues && !claimed(kCuesFile)) col_cues = kCuesFile;
+    }
+
+    std::vector<std::string_view> col;
+    col.reserve(16);
     while (std::getline(in, line)) {
         strip_bom(line, first_sub);
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        std::array<std::string_view, kSubMax> col{};
-        std::size_t i = 0;
+        col.clear();
         for (auto part : line | std::views::split('\t')) {
-            if (i == kSubMax) break;
-            col[i++] = std::string_view(part.begin(), part.end());
+            col.emplace_back(part.begin(), part.end());
         }
-        if (i < kFingerprint) continue;
+        if (col.size() < kFingerprint) continue;
         const std::string_view text = !col[kTextRu].empty() ? col[kTextRu] : col[kTextEn];
         if (text.empty()) continue;
+
+        auto opt_col = [&](std::optional<std::size_t> c) -> std::string_view {
+            return (c && *c < col.size()) ? col[*c] : std::string_view{};
+        };
 
         const double dur = parse_double(col[kDuration], 2.0);
         std::size_t utf8_chars = 0;
@@ -162,16 +208,27 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
         const auto dur_ms = static_cast<std::uint32_t>(std::max(0.0, dur * 1000.0));
         const auto crc_opt = parse_hex(col[kCrcU8]);
         const std::uint32_t crc_val = (crc_opt && *crc_opt != 0) ? *crc_opt : 0u;
-        const std::string_view cues_col = (i > kCuesFile) ? col[kCuesFile] : std::string_view{};
+        const int prio = parse_int(col[kPriority], 1);
+        const std::string_view fp_col = opt_col(col_fp);
+        const std::string_view cues_col = opt_col(col_cues);
+        const std::string_view layer_col = opt_col(col_layer);
+        std::string_view group_col = opt_col(col_group);
+        while (!group_col.empty() && (group_col.front() == ' ' || group_col.front() == '\t')) group_col.remove_prefix(1);
+        while (!group_col.empty() && (group_col.back() == ' ' || group_col.back() == '\t')) group_col.remove_suffix(1);
+        if (group_col == "-") group_col = {};
+
+        const SubtitleLayer layer = parse_subtitle_layer(layer_col).value_or(infer_subtitle_layer(col[kSpeaker], prio));
         const std::size_t idx = entries_.size();
         entries_.push_back({
             .sfx_define = std::string(col[kDefine]),
             .speaker = std::string(col[kSpeaker]),
             .text = std::string(text),
-            .priority = parse_int(col[kPriority], 1),
+            .priority = prio,
             .ttl = std::chrono::milliseconds(ms),
             .duration_ms = dur_ms,
             .cues_path = resolve_cues_path(lang_dir, col[kDefine], crc_val, cues_col),
+            .layer = layer,
+            .cooldown_group = std::string(group_col),
         });
 
         if (crc_val != 0) {
@@ -194,8 +251,8 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
                 sounds_by_name_.try_emplace(std::string(stem), idx);
             }
         }
-        if (i > kFingerprint) {
-            if (auto fp = parse_hex64(col[kFingerprint])) {
+        if (!fp_col.empty()) {
+            if (auto fp = parse_hex64(fp_col)) {
                 fingerprints_.push_back({*fp, dur_ms, idx});
             }
         }
@@ -270,6 +327,34 @@ std::expected<void, std::string> Dictionary::load(const std::filesystem::path& l
 
     if (sounds_.empty() && sounds_by_id_.empty() && sounds_by_name_.empty()) {
         return std::unexpected("subtitles.tsv contains no valid entries");
+    }
+
+    std::error_code ec;
+    const auto cues_dir = lang_dir / "cues";
+    if (std::filesystem::is_directory(cues_dir, ec)) {
+        std::unordered_set<std::string> matched_cues;
+        for (const auto& e : entries_) {
+            if (!e.cues_path.empty()) {
+                matched_cues.insert(to_lower_ascii(path_utf8_name(e.cues_path.filename())));
+            }
+        }
+        std::size_t loaded_files = 0;
+        for (const auto& de : std::filesystem::directory_iterator(cues_dir, ec)) {
+            if (ec || !de.is_regular_file(ec)) continue;
+            const std::string ext = to_lower_ascii(path_utf8_name(de.path().extension()));
+            if (ext != ".srt") continue;
+            const std::string fname = path_utf8_name(de.path().filename());
+            const std::string low_name = to_lower_ascii(fname);
+            if (matched_cues.contains(low_name)) {
+                ++loaded_files;
+            } else {
+                log("WARN dictionary: orphan cues file cues/{}", fname);
+            }
+            if (!is_canonical_crc_srt(fname)) {
+                log("WARN dictionary: non-canonical cues filename cues/{} (expected 0x<crc32>.srt)", fname);
+            }
+        }
+        log("dictionary: loaded {} sidecar cue file(s) from cues/", loaded_files);
     }
     return {};
 }

@@ -44,8 +44,14 @@ inline float snap_px(float v, float step) {
 void draw_styled_banner(ImDrawList* dl, bool retro, float center_x, float y0, float y1,
                         float content_w, float px_scale, float alpha);
 
+struct TextStyle {
+    bool faux_bold{false};
+    bool faux_italic{false};
+};
+
 void draw_styled_text(ImDrawList* dl, bool retro, ImFont* font, float font_px, float px_scale,
-                      ImVec2 pos, ImVec4 color, std::string_view text, float wrap_w = 0.0f);
+                      ImVec2 pos, ImVec4 color, std::string_view text, float wrap_w = 0.0f,
+                      TextStyle style = {});
 
 void draw_settings_menu(bool& show_menu, bool& preview_enabled, int& active_tab,
                         const std::vector<std::string>& cached_langs,

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import io
 import math
 import pathlib
 import re
@@ -112,19 +113,121 @@ def load_tsv_durations(tsv_path: pathlib.Path) -> dict[str, int]:
     return durations
 
 
-def extract_wav_16k(media_path: pathlib.Path, tmp_dir: pathlib.Path) -> pathlib.Path | None:
-    if media_path.suffix.lower() == ".wav":
-        return media_path
+def _pcm_to_s16_mono_16k(pcm: bytes, sr: int, ch: int, bps: int) -> bytes:
+    """Convert raw 8/16-bit PCM of any channel count & sample rate to 16-bit mono 16 kHz PCM."""
+    if not pcm or sr <= 0 or ch <= 0 or bps not in (8, 16):
+        return b""
+    if sr == 16000 and ch == 1 and bps == 16:
+        return pcm
+    frame_bytes = ch * (bps // 8)
+    total = len(pcm) // frame_bytes
+    if total == 0:
+        return b""
+    try:
+        import numpy as np  # type: ignore
+
+        if bps == 16:
+            arr = np.frombuffer(pcm[: total * frame_bytes], dtype=np.int16).astype(np.float32) / 32768.0
+        else:
+            arr = (np.frombuffer(pcm[: total * frame_bytes], dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        if ch > 1:
+            arr = arr.reshape(total, ch).mean(axis=1)
+        if sr != 16000:
+            new_len = max(1, int(round(len(arr) * 16000.0 / float(sr))))
+            x_old = np.linspace(0.0, 1.0, len(arr), endpoint=False)
+            x_new = np.linspace(0.0, 1.0, new_len, endpoint=False)
+            arr = np.interp(x_new, x_old, arr)
+        return np.clip(arr * 32767.0, -32768.0, 32767.0).astype(np.int16).tobytes()
+    except ImportError:
+        if bps == 16:
+            raw_s = struct.unpack_from(f"<{total * ch}h", pcm, 0)
+            mono = [sum(raw_s[i * ch + c] for c in range(ch)) / float(ch) for i in range(total)]
+        else:
+            mono = [sum((pcm[i * ch + c] - 128) * 256.0 for c in range(ch)) / float(ch) for i in range(total)]
+        new_len = total if sr == 16000 else max(1, int(round(total * 16000.0 / float(sr))))
+        out: list[int] = []
+        for i in range(new_len):
+            pos = i * (total / float(new_len))
+            idx = min(int(pos), total - 1)
+            nxt = min(idx + 1, total - 1)
+            frac = pos - idx
+            val = mono[idx] + (mono[nxt] - mono[idx]) * frac
+            out.append(max(-32768, min(32767, int(round(val)))))
+        return struct.pack(f"<{len(out)}h", *out)
+
+
+def _write_s16_mono_16k_wav(s16_pcm: bytes, out_wav: pathlib.Path) -> int:
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(s16_pcm)
+    return int(round((len(s16_pcm) // 2) * 1000.0 / 16000.0))
+
+
+def wav_duration_ms(wav_path: pathlib.Path) -> int:
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            return int(round(wf.getnframes() * 1000.0 / sr)) if sr > 0 else 0
+    except (wave.Error, EOFError, OSError):
+        return 0
+
+
+def _decode_bytes_to_wav_16k(raw_bytes: bytes, ext: str, out_wav: pathlib.Path) -> int | None:
+    """Decode any audio bytes (including 8-bit PCM and IMA ADPCM WAV) into 16-bit mono 16 kHz WAV.
+
+    Returns exact decoded duration in milliseconds, or None on failure.
+    """
+    from .audio_fp import decode_audio_bytes
+
+    decoded = decode_audio_bytes(raw_bytes, ext)
+    if decoded is not None:
+        pcm, sr, ch, bps = decoded
+        s16 = _pcm_to_s16_mono_16k(pcm, sr, ch, bps)
+        if s16:
+            return _write_s16_mono_16k_wav(s16, out_wav)
+
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return None
-    out_wav = tmp_dir / f"{media_path.stem}.wav"
-    cmd = [
-        ffmpeg, "-y", "-loglevel", "error", "-i", str(media_path),
-        "-ac", "1", "-ar", "16000", "-sample_fmt", "s16", str(out_wav),
-    ]
-    res = subprocess.run(cmd, capture_output=True)
-    return out_wav if res.returncode == 0 and out_wav.exists() else None
+    suffix = ext if ext.startswith(".") else f".{ext or 'wav'}"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as src_tf:
+        src_tf.write(raw_bytes)
+        src_path = pathlib.Path(src_tf.name)
+    try:
+        cmd = [
+            ffmpeg, "-y", "-loglevel", "error", "-i", str(src_path),
+            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav),
+        ]
+        res = subprocess.run(cmd, capture_output=True)
+        if res.returncode == 0 and out_wav.exists():
+            dur_ms = wav_duration_ms(out_wav)
+            return dur_ms if dur_ms > 0 else None
+        return None
+    finally:
+        src_path.unlink(missing_ok=True)
+
+
+def extract_wav_16k(media_path: pathlib.Path, tmp_dir: pathlib.Path) -> pathlib.Path | None:
+    """Force-decode ANY media/WAV (including 8-bit PCM and IMA ADPCM) into 16-bit mono 16 kHz PCM WAV."""
+    out_wav = tmp_dir / f"{media_path.stem}_16k.wav"
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        cmd = [
+            ffmpeg, "-y", "-loglevel", "error", "-i", str(media_path),
+            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(out_wav),
+        ]
+        res = subprocess.run(cmd, capture_output=True)
+        if res.returncode == 0 and out_wav.exists():
+            return out_wav
+
+    try:
+        raw_bytes = media_path.read_bytes()
+    except OSError:
+        return None
+    dur_ms = _decode_bytes_to_wav_16k(raw_bytes, media_path.suffix.lower() or ".wav", out_wav)
+    return out_wav if dur_ms is not None and out_wav.exists() else None
 
 
 def detect_speech_segments(wav_path: pathlib.Path, frame_ms: int = 20) -> list[tuple[int, int]]:
@@ -230,6 +333,7 @@ def align_cues(
     tsv_durations: dict[str, int],
     segments: list[tuple[int, int]],
     snap_window_ms: int,
+    audio_dur_ms: int | None = None,
 ) -> tuple[list[Cue], int]:
     out = [Cue(max(0, c.start_ms + offset_ms), max(1, c.end_ms + offset_ms), list(c.lines)) for c in cues]
 
@@ -256,6 +360,15 @@ def align_cues(
             max_end = out[i + 1].start_ms - gap_ms
             if max_end > cue.start_ms + 300 and cue.end_ms > max_end:
                 cue.end_ms = max_end
+
+    if audio_dur_ms is not None and audio_dur_ms > 0 and out:
+        for cue in out:
+            if cue.end_ms > audio_dur_ms:
+                cue.end_ms = audio_dur_ms
+            if cue.start_ms >= cue.end_ms:
+                cue.start_ms = max(0, cue.end_ms - min(300, audio_dur_ms))
+        if out[-1].end_ms > audio_dur_ms:
+            out[-1].end_ms = audio_dur_ms
 
     return out, snapped
 
@@ -294,10 +407,14 @@ def cmd_align(args: argparse.Namespace) -> int:
                 continue
 
             segments: list[tuple[int, int]] = []
+            audio_dur_ms: int | None = None
             media_file = find_media_for_srt(srt_path, media)
             if media_file is not None:
                 wav_path = extract_wav_16k(media_file, tmp_dir)
                 if wav_path is not None:
+                    decoded_ms = wav_duration_ms(wav_path)
+                    if decoded_ms > 0:
+                        audio_dur_ms = decoded_ms
                     segments = detect_speech_segments(wav_path)
                 else:
                     print(f"warn: ffmpeg unavailable or decode failed for {media_file}")
@@ -312,6 +429,7 @@ def cmd_align(args: argparse.Namespace) -> int:
                 tsv_durations=tsv_durations,
                 segments=segments,
                 snap_window_ms=args.snap_window_ms,
+                audio_dur_ms=audio_dur_ms,
             )
             if not args.dry_run:
                 save_srt(srt_path, aligned)
@@ -380,53 +498,84 @@ def align_chunks_to_audio(
     segments: list[tuple[int, int]],
     speaker: str = "",
     gap_ms: int = 60,
+    max_cue_ms: int = 8000,
 ) -> list[Cue]:
     """Align text chunks to real VAD speech segments (or active span proportional fallback)."""
     if not chunks or dur_ms <= 0:
         return []
-    n = len(chunks)
+    work = list(chunks)
     prefix = f"{speaker}: " if speaker and speaker.upper() != "CC" else ""
 
-    if segments and len(segments) >= n:
-        total_w = sum(max(1, len(c)) for c in chunks)
-        cum = 0
-        cues: list[Cue] = []
-        seg_start = 0
-        for i, chunk in enumerate(chunks):
-            cum += max(1, len(chunk))
-            if i == n - 1:
-                seg_end = len(segments)
-            else:
-                target_idx = int(round(cum / total_w * len(segments)))
-                min_end = seg_start + 1
-                max_end = len(segments) - (n - 1 - i)
-                seg_end = max(min_end, min(max_end, target_idx))
-            s_ms = segments[seg_start][0]
-            e_ms = min(dur_ms, segments[seg_end - 1][1])
-            if cues and s_ms < cues[-1].end_ms + gap_ms:
-                s_ms = min(dur_ms - 100, cues[-1].end_ms + gap_ms)
-            if e_ms <= s_ms:
-                e_ms = min(dur_ms, s_ms + 500)
-            cues.append(Cue(s_ms, e_ms, [f"{prefix}{chunk}"]))
-            seg_start = seg_end
-        return cues
+    def _line_for(i: int, chunk: str, s_ms: int, prev_end: int | None) -> str:
+        if not prefix:
+            return chunk
+        if i == 0 or (prev_end is not None and (s_ms - prev_end) > 3000):
+            return f"{prefix}{chunk}"
+        return chunk
 
-    span_start = segments[0][0] if segments else 0
-    span_end = min(dur_ms, segments[-1][1]) if segments else dur_ms
-    if span_end - span_start < n * 250:
-        span_start, span_end = 0, dur_ms
+    def _build(items: list[str]) -> list[Cue]:
+        n = len(items)
+        if segments and len(segments) >= n:
+            total_w = sum(max(1, len(c)) for c in items)
+            cum = 0
+            out: list[Cue] = []
+            seg_start = 0
+            for i, chunk in enumerate(items):
+                cum += max(1, len(chunk))
+                if i == n - 1:
+                    seg_end = len(segments)
+                else:
+                    target_idx = int(round(cum / total_w * len(segments)))
+                    min_end = seg_start + 1
+                    max_end = len(segments) - (n - 1 - i)
+                    seg_end = max(min_end, min(max_end, target_idx))
+                s_ms = segments[seg_start][0]
+                e_ms = min(dur_ms, segments[seg_end - 1][1])
+                if out and s_ms < out[-1].end_ms + gap_ms:
+                    s_ms = min(dur_ms - 100, out[-1].end_ms + gap_ms)
+                if e_ms <= s_ms:
+                    e_ms = min(dur_ms, s_ms + 500)
+                prev_end = out[-1].end_ms if out else None
+                out.append(Cue(s_ms, e_ms, [_line_for(i, chunk, s_ms, prev_end)]))
+                seg_start = seg_end
+            return out
 
-    total_span = max(n * 250, span_end - span_start - gap_ms * (n - 1))
-    total_w = sum(max(1, len(c)) for c in chunks)
-    cursor = span_start
-    cues = []
-    for i, chunk in enumerate(chunks):
-        share = max(200, int(round(total_span * (max(1, len(chunk)) / total_w))))
-        end_ms = span_end if i == n - 1 else min(span_end, cursor + share)
-        if end_ms <= cursor:
-            end_ms = min(dur_ms, cursor + 300)
-        cues.append(Cue(cursor, end_ms, [f"{prefix}{chunk}"]))
-        cursor = min(dur_ms, end_ms + gap_ms)
+        span_start = segments[0][0] if segments else 0
+        span_end = min(dur_ms, segments[-1][1]) if segments else dur_ms
+        if span_end - span_start < n * 250:
+            span_start, span_end = 0, dur_ms
+
+        total_span = max(n * 250, span_end - span_start - gap_ms * (n - 1))
+        total_w = sum(max(1, len(c)) for c in items)
+        cursor = span_start
+        out = []
+        for i, chunk in enumerate(items):
+            share = max(200, int(round(total_span * (max(1, len(chunk)) / total_w))))
+            end_ms = span_end if i == n - 1 else min(span_end, cursor + share)
+            if end_ms <= cursor:
+                end_ms = min(dur_ms, cursor + 300)
+            prev_end = out[-1].end_ms if out else None
+            out.append(Cue(cursor, end_ms, [_line_for(i, chunk, cursor, prev_end)]))
+            cursor = min(dur_ms, end_ms + gap_ms)
+        return out
+
+    cues = _build(work)
+    if max_cue_ms > 0:
+        for _ in range(3):
+            next_work: list[str] = []
+            changed = False
+            for chunk, cue in zip(work, cues):
+                if (cue.end_ms - cue.start_ms) > max_cue_ms and len(chunk) > 20:
+                    sub = split_text_into_chunks(chunk, max_chars=max(20, len(chunk) // 2 + 8))
+                    if len(sub) > 1:
+                        next_work.extend(sub)
+                        changed = True
+                        continue
+                next_work.append(chunk)
+            if not changed:
+                break
+            work = next_work
+            cues = _build(work)
     return cues
 
 
@@ -439,10 +588,8 @@ def _cue_filename_for_row(crc: str, sfx: str) -> str:
 
 def cmd_cues(args: argparse.Namespace) -> int:
     """Auto-generate sidecar cues/*.srt for long clips using real audio VAD or WhisperX JSON."""
-    import io
     import json
     import zipfile
-    from .audio_fp import decode_audio_bytes
 
     lang_dir = pathlib.Path(args.lang_dir)
     audio_src = pathlib.Path(args.audio_src)
@@ -532,42 +679,34 @@ def cmd_cues(args: argparse.Namespace) -> int:
             key = sfx.replace("\\", "/").lower()
             dur_ms = int(round(dur * 1000.0))
             segments: list[tuple[int, int]] = ts_map.get(key, [])
-            if not segments:
-                name_key = pathlib.Path(key).name
-                raw_bytes: bytes | None = None
-                ext = pathlib.Path(key).suffix.lower() or ".wav"
-                if zf_ctx is not None:
-                    entry = zip_index.get(key) or zip_index.get(name_key)
-                    if entry:
-                        raw_bytes = zf_ctx.read(entry)
-                else:
-                    fp = dir_index.get(key) or dir_index.get(name_key)
-                    if fp:
-                        raw_bytes = fp.read_bytes()
+            name_key = pathlib.Path(key).name
+            raw_bytes: bytes | None = None
+            ext = pathlib.Path(key).suffix.lower() or ".wav"
+            if zf_ctx is not None:
+                entry = zip_index.get(key) or zip_index.get(name_key)
+                if entry:
+                    raw_bytes = zf_ctx.read(entry)
+            else:
+                fp = dir_index.get(key) or dir_index.get(name_key)
+                if fp:
+                    raw_bytes = fp.read_bytes()
 
-                if raw_bytes:
-                    decoded = decode_audio_bytes(raw_bytes, ext)
-                    if decoded is not None:
-                        pcm, sr, ch, bps = decoded
-                        if bps == 16 and sr > 0:
-                            buf = io.BytesIO()
-                            with wave.open(buf, "wb") as wf:
-                                wf.setnchannels(ch)
-                                wf.setsampwidth(2)
-                                wf.setframerate(sr)
-                                wf.writeframes(pcm)
-                            buf.seek(0)
-                            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
-                                tf.write(buf.read())
-                                tmp_wav = pathlib.Path(tf.name)
-                            try:
-                                segments = detect_speech_segments(tmp_wav)
-                            finally:
-                                tmp_wav.unlink(missing_ok=True)
-                else:
-                    missing_audio += 1
+            if raw_bytes:
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+                    tmp_wav = pathlib.Path(tf.name)
+                try:
+                    decoded_ms = _decode_bytes_to_wav_16k(raw_bytes, ext, tmp_wav)
+                    if decoded_ms is not None and decoded_ms > 0:
+                        dur_ms = decoded_ms
+                        if not segments:
+                            segments = detect_speech_segments(tmp_wav)
+                finally:
+                    tmp_wav.unlink(missing_ok=True)
+            elif not segments:
+                missing_audio += 1
 
-            cues = align_chunks_to_audio(chunks, dur_ms, segments, speaker=speaker, gap_ms=args.gap_ms)
+            max_cue_ms = int(round(getattr(args, "max_cue_sec", 8.0) * 1000.0))
+            cues = align_chunks_to_audio(chunks, dur_ms, segments, speaker=speaker, gap_ms=args.gap_ms, max_cue_ms=max_cue_ms)
             if cues:
                 save_srt(out_srt, cues)
                 created += 1

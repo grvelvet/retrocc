@@ -16,6 +16,7 @@
 #include "retrocc/dictionary.hpp"
 #include "retrocc/log.hpp"
 #include "retrocc/subtitle_manager.hpp"
+#include "retrocc/util.hpp"
 
 namespace retrocc {
 namespace {
@@ -34,6 +35,46 @@ std::vector<std::string> scan_languages() {
     }
     std::sort(langs.begin(), langs.end());
     return langs;
+}
+
+std::filesystem::path find_font_variant(const std::filesystem::path& regular_path, bool bold) {
+    std::error_code ec;
+    const auto parent = regular_path.parent_path();
+    if (parent.empty() || !std::filesystem::is_directory(parent, ec)) return {};
+
+    std::string base = to_lower_ascii(regular_path.stem().string());
+    for (const std::string_view reg_sfx : {"-regular", "_regular", " regular", "regular"}) {
+        if (base.size() > reg_sfx.size() && base.ends_with(reg_sfx)) {
+            base.resize(base.size() - reg_sfx.size());
+            break;
+        }
+    }
+
+    const std::string ext_orig = to_lower_ascii(regular_path.extension().string());
+    const std::vector<std::string_view> suffixes =
+        bold ? std::vector<std::string_view>{"-bold", "_bold", " bold", "bold", "-semibold", "_semibold", "-medium", "bd", "b"}
+             : std::vector<std::string_view>{"-italic", "_italic", " italic", "italic", "-oblique", "_oblique", "oblique", "i"};
+
+    std::vector<std::string> targets;
+    targets.reserve(suffixes.size() * 2);
+    for (const auto sfx : suffixes) {
+        const std::string stem = base + std::string(sfx);
+        if (!ext_orig.empty()) targets.push_back(stem + ext_orig);
+        if (ext_orig != ".ttf") targets.push_back(stem + ".ttf");
+        if (ext_orig != ".otf") targets.push_back(stem + ".otf");
+    }
+
+    std::vector<std::pair<std::string, std::filesystem::path>> files;
+    for (const auto& de : std::filesystem::directory_iterator(parent, ec)) {
+        if (ec || !de.is_regular_file(ec)) continue;
+        files.emplace_back(to_lower_ascii(de.path().filename().string()), de.path());
+    }
+    for (const auto& wanted : targets) {
+        for (const auto& [low_name, full_path] : files) {
+            if (low_name == wanted) return full_path;
+        }
+    }
+    return {};
 }
 
 ImFont* try_load_font(ImGuiIO& io, const std::filesystem::path& p, float px, const ImWchar* ranges, bool retro) {
@@ -92,6 +133,7 @@ struct ScopeNearestSampler {
 
 struct PreparedRow {
     bool is_cc{false};
+    bool body_italic{false};
     std::string label;
     std::string line1;
     std::string source_inline;
@@ -307,6 +349,9 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
         if (!ui_font_) ui_font_ = try_load_font(io, win_fonts / "arial.ttf", ui_px, kGlyphRanges, false);
     };
 
+    faux_bold_ = faux_italic_ = false;
+    retro_faux_bold_ = retro_faux_italic_ = false;
+
     if (!config().custom_font.empty()) {
         std::filesystem::path custom(config().custom_font);
         if (custom.is_relative()) {
@@ -318,11 +363,31 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
             else custom = win_fonts / custom;
         }
         if (ImFont* f = try_load_font(io, custom, bake_px, kGlyphRanges, false)) {
-            font_regular_ = font_bold_ = font_italic_ = f;
+            const auto bold_path = find_font_variant(custom, true);
+            const auto italic_path = find_font_variant(custom, false);
+            ImFont* fb = bold_path.empty() ? nullptr : try_load_font(io, bold_path, bake_px, kGlyphRanges, false);
+            ImFont* fi = italic_path.empty() ? nullptr : try_load_font(io, italic_path, bake_px, kGlyphRanges, false);
+
+            font_regular_ = f;
+            font_bold_ = fb ? fb : f;
+            font_italic_ = fi ? fi : f;
+            faux_bold_ = (fb == nullptr);
+            faux_italic_ = (fi == nullptr);
+
             ImFont* rf = try_load_font(io, custom, kRetroBasePx, kGlyphRanges, true);
-            retro_regular_ = retro_bold_ = retro_italic_ = (rf ? rf : f);
+            ImFont* rfb = bold_path.empty() ? nullptr : try_load_font(io, bold_path, kRetroBasePx, kGlyphRanges, true);
+            ImFont* rfi = italic_path.empty() ? nullptr : try_load_font(io, italic_path, kRetroBasePx, kGlyphRanges, true);
+            retro_regular_ = rf ? rf : f;
+            retro_bold_ = rfb ? rfb : retro_regular_;
+            retro_italic_ = rfi ? rfi : retro_regular_;
+            retro_faux_bold_ = (rfb == nullptr);
+            retro_faux_italic_ = (rfi == nullptr);
+
             load_ui_font();
-            log("overlay_ui: loaded custom font {}", custom.string());
+            log("overlay_ui: loaded custom font {} (bold={}, italic={})",
+                custom.string(),
+                fb ? bold_path.filename().string() : "faux",
+                fi ? italic_path.filename().string() : "faux");
             return;
         }
         log("overlay_ui: custom_font '{}' not found, falling back to system fonts", custom.string());
@@ -336,8 +401,14 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
     if (!font_bold_) font_bold_ = try_load_font(io, win_fonts / "arialbd.ttf", bake_px, kGlyphRanges, false);
     if (!font_italic_) font_italic_ = try_load_font(io, win_fonts / "ariali.ttf", bake_px, kGlyphRanges, false);
     if (!font_regular_) font_regular_ = io.Fonts->AddFontDefault();
-    if (!font_bold_) font_bold_ = font_regular_;
-    if (!font_italic_) font_italic_ = font_regular_;
+    if (!font_bold_) {
+        font_bold_ = font_regular_;
+        faux_bold_ = true;
+    }
+    if (!font_italic_) {
+        font_italic_ = font_regular_;
+        faux_italic_ = true;
+    }
 
     retro_regular_ = try_load_font(io, win_fonts / "georgia.ttf", kRetroBasePx, kGlyphRanges, true);
     retro_bold_ = try_load_font(io, win_fonts / "georgiab.ttf", kRetroBasePx, kGlyphRanges, true);
@@ -347,8 +418,14 @@ void OverlayUI::init_fonts(ImGuiIO& io, unsigned int screen_height) {
     if (!retro_bold_) retro_bold_ = try_load_font(io, win_fonts / "palab.ttf", kRetroBasePx, kGlyphRanges, true);
     if (!retro_italic_) retro_italic_ = try_load_font(io, win_fonts / "palai.ttf", kRetroBasePx, kGlyphRanges, true);
     if (!retro_regular_) retro_regular_ = font_regular_;
-    if (!retro_bold_) retro_bold_ = retro_regular_;
-    if (!retro_italic_) retro_italic_ = retro_regular_;
+    if (!retro_bold_) {
+        retro_bold_ = retro_regular_;
+        retro_faux_bold_ = true;
+    }
+    if (!retro_italic_) {
+        retro_italic_ = retro_regular_;
+        retro_faux_italic_ = true;
+    }
     load_ui_font();
 }
 
@@ -429,6 +506,8 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
         ImFont* f_reg = retro ? retro_regular_ : font_regular_;
         ImFont* f_bold = retro ? retro_bold_ : font_bold_;
         ImFont* f_ital = retro ? retro_italic_ : font_italic_;
+        const overlay_detail::TextStyle bold_style{.faux_bold = retro ? retro_faux_bold_ : faux_bold_};
+        const overlay_detail::TextStyle ital_style{.faux_italic = retro ? retro_faux_italic_ : faux_italic_};
 
         const float max_wrap_w = std::min(io.DisplaySize.x * 0.90f, io.DisplaySize.y * cfg.banner_max_width);
         const float line_gap = retro ? (3.0f * px_scale) : std::round(font_px * 0.24f);
@@ -481,6 +560,11 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 }
                 r.row_h = r.rest_lines.empty() ? r.line_h : (r.line_h * static_cast<float>(r.rest_lines.size()));
             } else {
+                const bool is_radio = (l.layer == SubtitleLayer::Radio);
+                r.body_italic = is_radio || l.offscreen;
+                ImFont* f_body = r.body_italic ? f_ital : f_reg;
+                r.line_h = measure_text(f_body, retro, font_px, px_scale, 0.0f, "A").y;
+
                 const auto [main_sv, src_sv] = split_quote_source(l.text);
                 std::string source_str;
                 if (cfg.show_quote_sources && !src_sv.empty()) {
@@ -488,27 +572,39 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                     r.source_col = {pal.source.x, pal.source.y, pal.source.z, text_a * 0.85f};
                 }
 
-                r.body_col = {pal.text.x, pal.text.y, pal.text.z, text_a};
+                if (is_radio) {
+                    // Subtle cool tint for radio/intercom transmissions (language-agnostic).
+                    r.body_col = {
+                        pal.text.x * 0.72f + 0.74f * 0.28f,
+                        pal.text.y * 0.72f + 0.88f * 0.28f,
+                        pal.text.z * 0.72f + 0.96f * 0.28f,
+                        text_a,
+                    };
+                } else {
+                    r.body_col = {pal.text.x, pal.text.y, pal.text.z, text_a};
+                }
                 float label_h = 0.0f;
                 if (cfg.show_speaker && !l.speaker.empty()) {
                     std::string label_buf;
                     r.label = std::format("{}: ", speaker_label(l.speaker, dict, label_buf));
                     r.label_col = speaker_color(l.speaker, text_a, dict, pal.text);
                     const ImVec2 lsz = measure_text(f_bold, retro, font_px, px_scale, 0.0f, r.label);
-                    r.label_w = lsz.x;
+                    r.label_w = lsz.x + (bold_style.faux_bold ? (retro ? px_scale : 1.0f) : 0.0f);
                     label_h = lsz.y;
-                    r.label_y_off = std::round(base_asc - bold_asc);
-                    r.body_y_off = std::round(base_asc - reg_asc);
+                    const float body_asc = scaled_ascent(f_body, retro, font_px, px_scale);
+                    const float row_base_asc = std::max(bold_asc, body_asc);
+                    r.label_y_off = std::round(row_base_asc - bold_asc);
+                    r.body_y_off = std::round(row_base_asc - body_asc);
                 }
 
                 // First line shares space with speaker label; subsequent lines wrap full width beneath it.
                 const float rem_w = max_wrap_w - r.label_w;
                 const bool allow_empty_first = !r.label.empty() && rem_w < 120.0f;
-                auto wrapped = wrap_text_balanced(f_reg, retro, font_px, px_scale, main_sv,
+                auto wrapped = wrap_text_balanced(f_body, retro, font_px, px_scale, main_sv,
                                                   r.label_w, max_wrap_w, allow_empty_first);
                 if (!wrapped.empty()) {
                     r.line1 = std::move(wrapped.front());
-                    r.line1_body_w = r.line1.empty() ? 0.0f : measure_text(f_reg, retro, font_px, px_scale, 0.0f, r.line1).x;
+                    r.line1_body_w = r.line1.empty() ? 0.0f : measure_text(f_body, retro, font_px, px_scale, 0.0f, r.line1).x;
                     for (std::size_t i = 1; i < wrapped.size(); ++i) {
                         r.rest_lines.push_back(std::move(wrapped[i]));
                         r.rest_is_source.push_back(false);
@@ -517,13 +613,13 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 r.line1_w = r.label_w + r.line1_body_w;
 
                 if (!source_str.empty()) {
-                    const float src_w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, source_str).x;
+                    const float src_w = measure_text(f_body, retro, font_px, px_scale, 0.0f, source_str).x;
                     if (r.rest_lines.empty() && r.line1_w + src_w <= max_wrap_w) {
                         r.source_inline = std::move(source_str);
                         r.line1_w += src_w;
                     } else {
                         if (source_str.front() == ' ') source_str.erase(0, 1);
-                        auto src_lines = wrap_text_lines(f_reg, retro, font_px, px_scale, source_str,
+                        auto src_lines = wrap_text_lines(f_body, retro, font_px, px_scale, source_str,
                                                          max_wrap_w, max_wrap_w, false);
                         for (auto& sl : src_lines) {
                             r.rest_lines.push_back(std::move(sl));
@@ -535,7 +631,7 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 r.rest_widths.reserve(r.rest_lines.size());
                 r.row_w = r.line1_w;
                 for (const auto& ln : r.rest_lines) {
-                    const float w = measure_text(f_reg, retro, font_px, px_scale, 0.0f, ln).x;
+                    const float w = measure_text(f_body, retro, font_px, px_scale, 0.0f, ln).x;
                     r.rest_widths.push_back(w);
                     r.row_w = std::max(r.row_w, w);
                 }
@@ -662,29 +758,31 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                     float ly = base_y;
                     for (std::size_t i = 0; i < r.rest_lines.size(); ++i) {
                         const float lx = align_left ? content_left : std::round(center_x - r.rest_widths[i] * 0.5f);
-                        overlay_detail::draw_styled_text(dl, retro, f_ital, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, r.body_col, r.rest_lines[i]);
+                        overlay_detail::draw_styled_text(dl, retro, f_ital, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, r.body_col, r.rest_lines[i], 0.0f, ital_style);
                         ly += r.line_h;
                     }
                 } else {
+                    ImFont* f_body = r.body_italic ? f_ital : f_reg;
+                    const overlay_detail::TextStyle body_style = r.body_italic ? ital_style : overlay_detail::TextStyle{};
                     const float l1_x = align_left ? content_left : std::round(center_x - r.line1_w * 0.5f);
                     if (!r.label.empty()) {
                         overlay_detail::draw_styled_text(dl, retro, f_bold, font_px, px_scale,
-                                                         {l1_x, base_y + r.label_y_off}, r.label_col, r.label);
+                                                         {l1_x, base_y + r.label_y_off}, r.label_col, r.label, 0.0f, bold_style);
                     }
                     if (!r.line1.empty()) {
-                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale,
-                                                         {std::round(l1_x + r.label_w), base_y + r.body_y_off}, r.body_col, r.line1);
+                        overlay_detail::draw_styled_text(dl, retro, f_body, font_px, px_scale,
+                                                         {std::round(l1_x + r.label_w), base_y + r.body_y_off}, r.body_col, r.line1, 0.0f, body_style);
                     }
                     if (!r.source_inline.empty()) {
-                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale,
+                        overlay_detail::draw_styled_text(dl, retro, f_body, font_px, px_scale,
                                                          {std::round(l1_x + r.label_w + r.line1_body_w), base_y + r.body_y_off},
-                                                         r.source_col, r.source_inline);
+                                                         r.source_col, r.source_inline, 0.0f, body_style);
                     }
                     float ly = base_y + r.line1_h;
                     for (std::size_t i = 0; i < r.rest_lines.size(); ++i) {
                         const float lx = align_left ? content_left : std::round(center_x - r.rest_widths[i] * 0.5f);
                         const ImVec4& col = (i < r.rest_is_source.size() && r.rest_is_source[i]) ? r.source_col : r.body_col;
-                        overlay_detail::draw_styled_text(dl, retro, f_reg, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, col, r.rest_lines[i]);
+                        overlay_detail::draw_styled_text(dl, retro, f_body, font_px, px_scale, {lx, retro ? ly : std::round(ly)}, col, r.rest_lines[i], 0.0f, body_style);
                         ly += r.line_h;
                     }
                 }
@@ -776,7 +874,8 @@ void OverlayUI::render_frame(const SubtitleSnapshot& subs, const std::vector<Hud
                 const float hud_slide = cfg.slide_animation ? (l.slide * 4.0f) : 0.0f;
                 const float y = retro ? snap_px(cur_y - hud_slide, px_scale) : std::round(cur_y - hud_slide);
                 const ImVec4 col{hud_pal.hud.x, hud_pal.hud.y, hud_pal.hud.z, l.alpha};
-                overlay_detail::draw_styled_text(dl, retro, font, font_px, px_scale, {x, y}, col, l.text, wrap_w);
+                const overlay_detail::TextStyle hud_bold{.faux_bold = retro ? retro_faux_bold_ : faux_bold_};
+                overlay_detail::draw_styled_text(dl, retro, font, font_px, px_scale, {x, y}, col, l.text, wrap_w, hud_bold);
                 cur_y += sz.y + line_gap;
             }
         }
