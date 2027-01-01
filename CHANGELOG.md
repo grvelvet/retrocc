@@ -1,5 +1,11 @@
 # RetroCC Changelog
 
+## v1.5.0 — 2027-01-01
+- **Core & Timing:** added `SubtitleLayer` (`dialogue`/`radio`/`bark_tactical`/`bark_taunt`/`effort`/`ambient`/`sfx`) with optional `layer`/`cooldown_group` TSV columns, `PlaybackClock` (`AudioEvent`/`MediaEvent` `Pause`/`Resume`/`Position` + `playback_ms`), stricter dialogue focus across `entries_` & `cue_tracks_`, bark cap (`2`), dynamic auto-paging fallback, and `cues/` startup diagnostics (orphan/non-canonical warnings).
+- **UI & Rendering:** added speaker memory/continuity, faux bold/italic text styles, and `offscreen` flag in `SubtitleLine` / `banner_renderer` / `overlay_ui`.
+- **Audio Backends:** added pause/resume/position cursor tracking and listener-relative 3D fixes across `CrySound`, `DirectSound`, `Miles`, `OpenAL`, and `WaveOut` sensors.
+- **Tooling & Tests:** strengthened `dict_tool.py check` (`--audio-src`, canonical `0x<8 hex>.srt`, orphan/overlap/non-monotonic/slow/long cue checks, substring splices, multi-speaker heuristic, translation ratio, speaker conflict), `cues --max-cue-sec 8.0`, `--min-dur 9.0`, and expanded C++/Python tests (`20/20`).
+
 ## v1.4.0 — 2026-12-27
 - **UI & Input:** redesigned `F8` settings menu with display scaling and content-sized controls, added Source-style `[Banner] max_width`, consecutive same-speaker label deduplication, `Tiny`/`Ultra Long`/`Edge`/`Monologue` previewer tests, async key fallback when `WM_CHAR` is missing, and fixed inline `[CC]` eviction under `max_wrapped_lines`.
 - **Audio & Subtitles:** added FMOD 3 / `CrySoundSensor` (3D distance/pan, atomic callbacks), multi-cue sidecar `.srt` support with `0x<crc32>.srt`-first lookup, `utf8_path()` for Cyrillic sidecar paths, dialogue focus & cooldown for sidecar tracks, `tail_ms`-free focus end (`speech_end`), and opt-in `cue:` / `sub: dropped (focus)` diagnostics under `log_unmatched_crc`.
